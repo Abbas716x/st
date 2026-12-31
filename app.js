@@ -1,63 +1,70 @@
 /**
  * Study-Bot — app.js
- * Core application logic: file extraction, quality checks, auto-indexing,
- * chunked batch generation (e.g., 20 MCQ as 10+10), strict book grounding,
- * API/Proxy adapter, manual subscription activation, and UI state.
+ * الوظيفة: العقل الرئيسي للتطبيق ويشمل:
+ * 1) قراءة الملفات (PDF, TXT, MD, JSON, CSV) وفحص جودة الصفحات.
+ * 2) بناء فهرس وكلمات مفتاحية تلقائياً لكل كتاب.
+ * 3) الرد الذكي على جميع الأسئلة والترحيب والملخصات وأسئلة MCQ بنظام الدفعات (10+10).
+ * 4) الربط المباشر بـ Google Gemini API باستخدام ترويسة x-goog-api-key واكتشاف النموذج المتاح تلقائياً.
+ * 5) تسجيل أحداث الاستخدام عبر Firebase Analytics إن كان متاحاً.
+ * (ملاحظة: تم إلغاء نظام الاشتراك والأكواد مؤقتاً حسب الطلب ليكون الاستخدام مفتوحاً بالكامل).
  */
 
 (() => {
   "use strict";
 
-  /* ---------------- Configuration ---------------- */
+  /* ---------------- 1) الإعدادات الثابتة للتطبيق ---------------- */
   const CONFIG = {
-    FREE_DAILY_LIMIT: 10,
-    FREE_MAX_BOOKS: 2,
-    LOW_TEXT_THRESHOLD: 30,
-    MCQ_BATCH_SIZE: 10,
-    MAX_CONTEXT_CHARS: 14000,
-    DEMO_CODES: new Set(["SB-PRO-2026-DEMO", "SB-5000-IQD-LIVE"]),
-    SUB_DAYS: 30,
+    LOW_TEXT_THRESHOLD: 30,  // أقل عدد حروف لاعتبار صفحة PDF مصورة أو ضعيفة النص
+    MCQ_BATCH_SIZE: 10,      // حجم كل دفعة عند توليد أسئلة الاختيار من متعدد
+    MAX_CONTEXT_CHARS: 18000, // الحد الأقصى لحجم النص المرسل للنموذج في الطلب الواحد
+    GEMINI_FALLBACK_MODELS: [
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash",
+      "gemini-2.5-flash",
+    ],
   };
 
+  // إعدادات API الافتراضية (مربوطة مؤقتاً بمفتاح الاختبار الذي زوّدنا به المستخدم)
+  // ⚠️ تحذير أمني: لا تترك مفتاحاً حقيقياً في مستودع GitHub عام بعد انتهاء التجربة.
   const DEFAULT_API_SETTINGS = {
-    mode: "local", // "local" | "proxy" | "direct"
+    mode: "direct", // "direct" | "proxy" | "local"
     proxyUrl: "",
     proxyToken: "",
-    provider: "gemini", // "gemini" | "openai"
+    provider: "gemini",
     baseUrl: "https://api.openai.com/v1/chat/completions",
-    model: "gemini-2.0-flash",
-    apiKey: "",
+    model: "gemini-3.6-flash",
+    apiKey: "AQ.Ab8RN6KNATjaXFIs3UC9hGGGdhROSs7QO5nngQKlOnizxrZHIg",
   };
 
+  // كلمات توقف شائعة لتنظيف الكلمات المفتاحية عند البحث والفهرسة
   const ARABIC_STOPWORDS = new Set([
     "من", "إلى", "الى", "في", "على", "عن", "مع", "هذا", "هذه", "ذلك", "تلك",
     "الذي", "التي", "الذين", "ما", "ماذا", "كيف", "لماذا", "أين", "متى", "هل",
     "كان", "كانت", "يكون", "أن", "إن", "او", "أو", "ثم", "بل", "لكن", "لا",
     "لم", "لن", "قد", "هو", "هي", "هم", "نحن", "أنا", "أنت", "لي", "لك",
     "كل", "بعض", "غير", "بين", "عند", "بعد", "قبل", "خلال", "حول", "فقط",
+    "شنو", "شلون", "اكو", "ممكن", "اريد", "اريدك", "الي", "الكتاب", "الملف",
     "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
   ]);
 
-  /* ---------------- Runtime State ---------------- */
+  /* ---------------- 2) حالة التشغيل الحالية ---------------- */
   const state = {
     books: [],
     activeBook: null,
     messages: [],
     apiSettings: { ...DEFAULT_API_SETTINGS },
-    subscription: { active: false, code: "", expiresAt: 0 },
-    usage: { date: todayKey(), count: 0 },
     theme: "ultra-dark",
     isBusy: false,
   };
 
-  /* ---------------- DOM References ---------------- */
   const dom = {};
 
+  /** الوظيفة: ربط جميع عناصر HTML بمتغيرات سريعة داخل كائن dom */
   function cacheDom() {
     const ids = [
       "sidebar", "sidebarBackdrop", "toggleSidebarBtn", "closeSidebarBtn",
-      "sidebarUploadBtn", "planBadge", "quotaText", "quotaFill",
-      "openActivateFromSidebar", "booksCount", "booksList", "clearLibraryBtn",
+      "sidebarUploadBtn", "booksCount", "booksList", "clearLibraryBtn",
       "themeToggleBtn", "themeLabel", "statusDot", "activeBookTitle",
       "sessionStatus", "bookInfoBtn", "settingsBtn", "progressBanner",
       "progressText", "progressCounter", "progressFill", "qualityBanner",
@@ -65,25 +72,30 @@
       "dropZone", "messagesList", "quickPrompts", "chatForm", "fileInput",
       "attachBtn", "messageInput", "sendBtn", "settingsModal", "apiModeSelect",
       "proxyFields", "proxyUrlInput", "proxyTokenInput", "directFields",
-      "apiProviderSelect", "apiBaseUrlInput", "apiModelInput", "apiKeyInput",
-      "saveApiSettingsBtn", "subStatusSummary", "activationCodeInput",
-      "activateCodeBtn", "deactivateCodeBtn", "bookInfoModal", "bookInfoTitle",
-      "bookInfoBody", "toastContainer",
+      "apiProviderSelect", "baseUrlGroup", "apiBaseUrlInput", "apiModelInput",
+      "apiKeyInput", "testApiBtn", "apiTestResult", "saveApiSettingsBtn",
+      "bookInfoModal", "bookInfoTitle", "bookInfoBody", "toastContainer",
     ];
     ids.forEach((id) => {
       dom[id] = document.getElementById(id);
     });
   }
 
-  /* ---------------- Helpers ---------------- */
-  function todayKey() {
-    return new Date().toISOString().slice(0, 10);
+  /* ---------------- 3) دوال مساعدة عامة ---------------- */
+
+  /** الوظيفة: تسجيل حدث في Firebase Analytics بأمان */
+  function trackEvent(name, params = {}) {
+    if (window.StudyFirebase && typeof window.StudyFirebase.track === "function") {
+      window.StudyFirebase.track(name, params);
+    }
   }
 
+  /** الوظيفة: إنشاء معرف فريد للكتب والرسائل */
   function uid(prefix = "id") {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  /** الوظيفة: تحويل حجم الملف إلى صيغة مقروءة (KB/MB) */
   function formatBytes(bytes) {
     if (!bytes) return "0 KB";
     if (bytes < 1024) return `${bytes} B`;
@@ -91,33 +103,24 @@
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  /** الوظيفة: توحيد الحروف العربية (إزالة التشكيل والهمزات) لتحسين دقة البحث */
   function normalizeArabic(text) {
     return String(text || "")
       .toLowerCase()
-      .replace(/[\u064B-\u065F\u0670]/g, "") // remove diacritics
+      .replace(/[\u064B-\u065F\u0670]/g, "")
       .replace(/[أإآ]/g, "ا")
       .replace(/ة/g, "ه")
       .replace(/ى/g, "ي");
   }
 
+  /** الوظيفة: تقطيع النص إلى كلمات مفيدة للبحث والفهرسة */
   function tokenize(text) {
     return normalizeArabic(text)
       .split(/[^\p{L}\p{N}]+/u)
       .filter((t) => t.length >= 2 && !ARABIC_STOPWORDS.has(t));
   }
 
-  function isProActive() {
-    return Boolean(state.subscription.active && state.subscription.expiresAt > Date.now());
-  }
-
-  function getRemainingQuota() {
-    if (isProActive()) return Infinity;
-    if (state.usage.date !== todayKey()) {
-      state.usage = { date: todayKey(), count: 0 };
-    }
-    return Math.max(0, CONFIG.FREE_DAILY_LIMIT - state.usage.count);
-  }
-
+  /** الوظيفة: حماية النصوص من حقن HTML عند عرض الرسائل */
   function escapeHtml(str) {
     return String(str || "")
       .replace(/&/g, "&amp;")
@@ -127,6 +130,7 @@
       .replace(/'/g, "&#39;");
   }
 
+  /** الوظيفة: تحويل تنسيق Markdown البسيط (عناوين، خط عريض، كود) إلى HTML */
   function renderMarkdownLight(raw) {
     let html = escapeHtml(raw);
     html = html.replace(/^###\s+(.+)$/gm, "<h4>$1</h4>");
@@ -136,6 +140,7 @@
     return html;
   }
 
+  /** الوظيفة: إظهار إشعار أنيق أعلى الشاشة */
   function showToast(message, type = "info", duration = 3800) {
     const el = document.createElement("div");
     el.className = `toast ${type}`;
@@ -149,6 +154,7 @@
     }, duration);
   }
 
+  /** الوظيفة: التحكم بشريط التقدم وعداد الصفحات/الدفعات */
   function setProgress(visible, text = "", percent = 0, counterText = "") {
     dom.progressBanner.hidden = !visible;
     if (!visible) return;
@@ -158,18 +164,15 @@
     dom.progressCounter.textContent = counterText || `${pct}%`;
   }
 
+  /** الوظيفة: إظهار تنبيه الصفحات الفارغة أو المصورة مع ذكر أرقامها */
   function showQualityWarning(book) {
     if (!book) {
       dom.qualityBanner.hidden = true;
       return;
     }
     const parts = [];
-    if (book.emptyPages?.length) {
-      parts.push(`صفحات فارغة: ${book.emptyPages.join("، ")}`);
-    }
-    if (book.lowTextPages?.length) {
-      parts.push(`صفحات مصورة أو ضعيفة النص: ${book.lowTextPages.join("، ")}`);
-    }
+    if (book.emptyPages?.length) parts.push(`صفحات فارغة: ${book.emptyPages.join("، ")}`);
+    if (book.lowTextPages?.length) parts.push(`صفحات مصورة أو ضعيفة النص: ${book.lowTextPages.join("، ")}`);
     if (parts.length) {
       dom.qualityText.textContent =
         `تنبيه جودة الاستخراج — ${parts.join(" | ")}. قد لا تكون الإجابات دقيقة لهذه الصفحات بدون OCR.`;
@@ -179,12 +182,12 @@
     }
   }
 
-  /* ---------------- Initialization ---------------- */
+  /* ---------------- 4) تهيئة التطبيق عند فتح الصفحة ---------------- */
   async function init() {
     cacheDom();
     bindEvents();
 
-    // Configure PDF.js worker if loaded
+    // تفعيل العامل الخلفي (Worker) لمكتبة PDF.js
     if (window.pdfjsLib) {
       window.pdfjsLib.GlobalWorkerOptions.workerSrc =
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -193,21 +196,25 @@
     try {
       await StudyStorage.openDB();
       state.theme = await StudyStorage.getSetting("theme", "ultra-dark");
-      state.apiSettings = {
-        ...DEFAULT_API_SETTINGS,
-        ...(await StudyStorage.getSetting("apiSettings", {})),
-      };
-      state.subscription = await StudyStorage.getSetting("subscription", {
-        active: false,
-        code: "",
-        expiresAt: 0,
-      });
-      state.usage = await StudyStorage.getSetting("usage", {
-        date: todayKey(),
-        count: 0,
-      });
-      state.books = await StudyStorage.getAllBooks();
 
+      const savedApi = await StudyStorage.getSetting("apiSettings", null);
+      if (savedApi) {
+        state.apiSettings = { ...DEFAULT_API_SETTINGS, ...savedApi };
+        // ترقية تلقائية لأي نموذج قديم مرفوض مثل gemini-2.0-flash
+        if (state.apiSettings.model === "gemini-2.0-flash") {
+          state.apiSettings.model = DEFAULT_API_SETTINGS.model;
+          await StudyStorage.saveSetting("apiSettings", state.apiSettings);
+        }
+        // إذا لم يكن هناك مفتاح محفوظ، نضع مفتاح التجربة الافتراضي
+        if (!state.apiSettings.apiKey) {
+          state.apiSettings.apiKey = DEFAULT_API_SETTINGS.apiKey;
+          await StudyStorage.saveSetting("apiSettings", state.apiSettings);
+        }
+      } else {
+        await StudyStorage.saveSetting("apiSettings", state.apiSettings);
+      }
+
+      state.books = await StudyStorage.getAllBooks();
       const lastBookId = await StudyStorage.getSetting("activeBookId", null);
       if (lastBookId) {
         const found = state.books.find((b) => b.id === lastBookId);
@@ -220,19 +227,16 @@
 
     applyTheme(state.theme);
     syncSettingsForm();
-    renderPlanUI();
     renderLibrary();
     renderWorkspace();
   }
 
-  /* ---------------- Event Binding ---------------- */
+  /* ---------------- 5) ربط أحداث الأزرار والنماذج ---------------- */
   function bindEvents() {
-    // Sidebar controls
     dom.toggleSidebarBtn.addEventListener("click", toggleSidebar);
     dom.closeSidebarBtn.addEventListener("click", closeMobileSidebar);
     dom.sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 
-    // Upload triggers
     const triggerUpload = () => dom.fileInput.click();
     dom.sidebarUploadBtn.addEventListener("click", triggerUpload);
     dom.attachBtn.addEventListener("click", triggerUpload);
@@ -250,7 +254,7 @@
       e.target.value = "";
     });
 
-    // Drag & Drop
+    // السحب والإفلات لرفع الملفات
     ["dragenter", "dragover"].forEach((evt) => {
       dom.dropZone.addEventListener(evt, (e) => {
         e.preventDefault();
@@ -268,68 +272,49 @@
       if (file) handleFileUpload(file);
     });
 
-    // Library actions
     dom.clearLibraryBtn.addEventListener("click", handleClearLibrary);
-
-    // Theme toggle
     dom.themeToggleBtn.addEventListener("click", async () => {
       state.theme = state.theme === "ultra-dark" ? "light" : "ultra-dark";
       applyTheme(state.theme);
       await StudyStorage.saveSetting("theme", state.theme);
+      trackEvent("theme_changed", { theme: state.theme });
     });
 
-    // Quality banner dismiss
     dom.dismissQualityBtn.addEventListener("click", () => {
       dom.qualityBanner.hidden = true;
     });
 
-    // Modals
-    dom.settingsBtn.addEventListener("click", () => openModal("settingsModal", "apiTab"));
-    dom.openActivateFromSidebar.addEventListener("click", () => {
-      closeMobileSidebar();
-      openModal("settingsModal", "subTab");
-    });
+    dom.settingsBtn.addEventListener("click", () => openModal("settingsModal"));
     dom.bookInfoBtn.addEventListener("click", openBookInfoModal);
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
     });
 
-    document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchModalTab(btn.dataset.tab));
-    });
-
-    // API Settings
     dom.apiModeSelect.addEventListener("change", updateApiFieldVisibility);
     dom.apiProviderSelect.addEventListener("change", () => {
+      updateApiFieldVisibility();
       if (dom.apiProviderSelect.value === "gemini") {
-        dom.apiModelInput.value = "gemini-2.0-flash";
+        dom.apiModelInput.value = "gemini-3.6-flash";
       } else {
         dom.apiModelInput.value = "gpt-4o-mini";
       }
     });
+    dom.testApiBtn.addEventListener("click", handleTestApiConnection);
     dom.saveApiSettingsBtn.addEventListener("click", handleSaveApiSettings);
 
-    // Subscription Activation
-    dom.activateCodeBtn.addEventListener("click", handleActivateCode);
-    dom.deactivateCodeBtn.addEventListener("click", handleDeactivateCode);
-
-    // Chat Composer
     dom.chatForm.addEventListener("submit", (e) => {
       e.preventDefault();
       handleSendMessage();
     });
-
     dom.messageInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         handleSendMessage();
       }
     });
-
     dom.messageInput.addEventListener("input", autoResizeTextarea);
 
-    // Quick prompt chips
     dom.quickPrompts.addEventListener("click", (e) => {
       const chip = e.target.closest(".chip");
       if (!chip) return;
@@ -339,21 +324,23 @@
     });
   }
 
+  /** الوظيفة: تعديل ارتفاع حقل الكتابة تلقائياً عند إضافة أسطر جديدة */
   function autoResizeTextarea() {
     dom.messageInput.style.height = "auto";
     dom.messageInput.style.height = `${Math.min(dom.messageInput.scrollHeight, 150)}px`;
   }
 
-  /* ---------------- UI Helpers ---------------- */
+  /* ---------------- 6) تحديث الواجهة (الثيم، المكتبة، المحادثة) ---------------- */
+
+  /** الوظيفة: تطبيق الثيم المختار على كامل الصفحة */
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
-    dom.themeLabel.textContent = theme === "ultra-dark" ? "الوضع الفاتح" : "Ultra Dark";
+    dom.themeLabel.textContent = theme === "ultra-dark" ? "الوضع الفاتح" : "الوضع الأسود";
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute("content", theme === "ultra-dark" ? "#05070a" : "#f4f7f9");
-    }
+    if (metaTheme) metaTheme.setAttribute("content", theme === "ultra-dark" ? "#030306" : "#eef2ff");
   }
 
+  /** الوظيفة: فتح وإغلاق القائمة الجانبية حسب حجم الشاشة */
   function toggleSidebar() {
     if (window.innerWidth <= 820) {
       const isOpen = dom.sidebar.classList.toggle("open");
@@ -364,6 +351,7 @@
     }
   }
 
+  /** الوظيفة: إغلاق القائمة الجانبية على الموبايل */
   function closeMobileSidebar() {
     if (window.innerWidth <= 820) {
       dom.sidebar.classList.remove("open");
@@ -371,52 +359,19 @@
     }
   }
 
-  function openModal(id, tabId) {
+  /** الوظيفة: فتح نافذة منبثقة */
+  function openModal(id) {
     const modal = document.getElementById(id);
-    if (!modal) return;
-    modal.hidden = false;
-    if (tabId) switchModalTab(tabId);
+    if (modal) modal.hidden = false;
   }
 
+  /** الوظيفة: إغلاق نافذة منبثقة */
   function closeModal(id) {
     const modal = document.getElementById(id);
     if (modal) modal.hidden = true;
   }
 
-  function switchModalTab(tabId) {
-    document.querySelectorAll(".tab-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.tab === tabId);
-    });
-    document.querySelectorAll(".tab-panel").forEach((p) => {
-      p.classList.toggle("active", p.id === tabId);
-    });
-  }
-
-  function renderPlanUI() {
-    const pro = isProActive();
-    if (pro) {
-      const daysLeft = Math.max(
-        1,
-        Math.ceil((state.subscription.expiresAt - Date.now()) / (1000 * 60 * 60 * 24))
-      );
-      dom.planBadge.textContent = "Pro مفعّل";
-      dom.planBadge.className = "badge badge-pro";
-      dom.quotaText.textContent = `غير محدود • ${daysLeft} يوم`;
-      dom.quotaFill.style.width = "100%";
-      dom.subStatusSummary.textContent = `الحالة الحالية: مشترك Pro (${daysLeft} يوم متبقية)`;
-      dom.deactivateCodeBtn.hidden = false;
-    } else {
-      const remaining = getRemainingQuota();
-      const pct = (remaining / CONFIG.FREE_DAILY_LIMIT) * 100;
-      dom.planBadge.textContent = "الباقة المجانية";
-      dom.planBadge.className = "badge badge-neutral";
-      dom.quotaText.textContent = `${remaining} / ${CONFIG.FREE_DAILY_LIMIT} متبقية`;
-      dom.quotaFill.style.width = `${pct}%`;
-      dom.subStatusSummary.textContent = "الحالة الحالية: الباقة المجانية";
-      dom.deactivateCodeBtn.hidden = true;
-    }
-  }
-
+  /** الوظيفة: رسم قائمة الكتب المحفوظة في الشريط الجانبي */
   function renderLibrary() {
     dom.booksCount.textContent = String(state.books.length);
     if (!state.books.length) {
@@ -434,7 +389,7 @@
               <div class="book-item-name" title="${escapeHtml(book.name)}">${escapeHtml(book.name)}</div>
               <div class="book-item-sub">${book.pageCount} صفحة • ${book.wordCount.toLocaleString("en")} كلمة</div>
             </div>
-            <button class="book-delete-btn" type="button" data-delete-id="${escapeHtml(book.id)}" title="حذف الكتاب" aria-label="حذف ${escapeHtml(book.name)}">
+            <button class="book-delete-btn" type="button" data-delete-id="${escapeHtml(book.id)}" title="حذف الكتاب">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                 <polyline points="3 6 5 6 21 6"></polyline>
                 <path d="M19 6l-1 14H6L5 6"></path>
@@ -459,6 +414,7 @@
     });
   }
 
+  /** الوظيفة: تحديث الشريط العلوي ومساحة العمل بناءً على الكتاب النشط */
   function renderWorkspace() {
     const book = state.activeBook;
     if (!book) {
@@ -478,7 +434,7 @@
       state.apiSettings.mode === "proxy"
         ? "Proxy آمن"
         : state.apiSettings.mode === "direct"
-        ? `API مباشر (${state.apiSettings.provider})`
+        ? `API مباشر (${state.apiSettings.model})`
         : "الوضع المحلي الذكي";
     dom.sessionStatus.textContent = `${book.pageCount} صفحة • ${modeLabel}`;
     dom.statusDot.classList.add("online");
@@ -490,6 +446,7 @@
     renderMessages();
   }
 
+  /** الوظيفة: عرض جميع رسائل المحادثة مع أزرار النسخ السريعة */
   function renderMessages() {
     dom.messagesList.innerHTML = state.messages
       .map((msg) => {
@@ -505,7 +462,7 @@
           <article class="message ${msg.role}">
             <div class="message-bubble">${renderMarkdownLight(msg.content)}</div>
             <div class="message-footer">
-              <div style="display:flex;align-items:center;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span>${msg.role === "user" ? "أنت" : "Study-Bot"} • ${time}</span>
                 ${citationHtml}
               </div>
@@ -541,20 +498,12 @@
     dom.chatContainer.scrollTop = dom.chatContainer.scrollHeight;
   }
 
-  /* ---------------- File Upload & Extraction ---------------- */
+  /* ---------------- 7) رفع الملفات واستخراج النصوص ---------------- */
+
+  /** الوظيفة: استقبال الملف المرفوع والتحقق من صيغته واستخراجه وحفظه */
   async function handleFileUpload(file) {
     if (state.isBusy) {
       showToast("يرجى الانتظار حتى تكتمل العملية الحالية.", "warning");
-      return;
-    }
-
-    if (!isProActive() && state.books.length >= CONFIG.FREE_MAX_BOOKS) {
-      showToast(
-        `وصلت للحد الأقصى للباقة المجانية (${CONFIG.FREE_MAX_BOOKS} كتب). احذف كتاباً أو فعّل اشتراك Pro.`,
-        "warning",
-        5000
-      );
-      openModal("settingsModal", "subTab");
       return;
     }
 
@@ -571,17 +520,12 @@
 
     try {
       let extracted;
-      if (ext === "pdf") {
-        extracted = await extractPdf(file);
-      } else if (ext === "json") {
-        extracted = await extractJson(file);
-      } else if (ext === "csv") {
-        extracted = await extractCsv(file);
-      } else {
-        extracted = await extractTextFile(file, ext);
-      }
+      if (ext === "pdf") extracted = await extractPdf(file);
+      else if (ext === "json") extracted = await extractJson(file);
+      else if (ext === "csv") extracted = await extractCsv(file);
+      else extracted = await extractTextFile(file);
 
-      setProgress(true, "جاري تحليل المحتوى وبناء الفهرس المرجعي...", 90, "تحليل");
+      setProgress(true, "جاري تحليل المحتوى وبناء الفهرس المرجعي...", 92, "تحليل");
       const analysis = analyzeBook(extracted.pages);
 
       const book = {
@@ -604,16 +548,19 @@
       await StudyStorage.saveChat(book.id, [welcomeMsg]);
 
       await selectBook(book.id, false);
+      trackEvent("book_uploaded", { file_type: ext, page_count: book.pageCount });
       showToast(`تم رفع وتحليل "${book.name}" بنجاح.`, "success");
     } catch (err) {
       console.error(err);
       showToast(err.message || "حدث خطأ أثناء قراءة الملف.", "error", 5000);
+      trackEvent("upload_error", { message: String(err.message || err) });
     } finally {
       state.isBusy = false;
       setProgress(false);
     }
   }
 
+  /** الوظيفة: استخراج النص من ملفات PDF صفحة بصفحة وفحص الصفحات الفارغة والمصورة */
   async function extractPdf(file) {
     if (!window.pdfjsLib) {
       throw new Error("تعذر تحميل مكتبة PDF.js. تحقق من اتصال الإنترنت وأعد المحاولة.");
@@ -637,74 +584,54 @@
 
       pages.push({ pageNumber: i, text });
 
-      if (!text.length) {
-        emptyPages.push(i);
-      } else if (text.length < CONFIG.LOW_TEXT_THRESHOLD) {
-        lowTextPages.push(i);
-      }
+      if (!text.length) emptyPages.push(i);
+      else if (text.length < CONFIG.LOW_TEXT_THRESHOLD) lowTextPages.push(i);
 
-      const pct = 10 + (i / total) * 75;
-      setProgress(true, `جاري استخراج نصوص PDF...`, pct, `صفحة ${i} / ${total}`);
+      setProgress(true, "جاري استخراج نصوص PDF...", 10 + (i / total) * 76, `صفحة ${i} / ${total}`);
     }
 
     return { pages, emptyPages, lowTextPages };
   }
 
+  /** الوظيفة: تقطيع ملفات TXT أو MD إلى مقاطع متساوية قابلة للبحث */
   async function extractTextFile(file) {
-    const raw = await file.text();
+    const clean = (await file.text()).trim();
+    if (!clean) return { pages: [{ pageNumber: 1, text: "" }], emptyPages: [1], lowTextPages: [] };
     const chunkSize = 2400;
     const pages = [];
-    const emptyPages = [];
-    const clean = raw.trim();
-
-    if (!clean) {
-      return { pages: [{ pageNumber: 1, text: "" }], emptyPages: [1], lowTextPages: [] };
-    }
-
     for (let i = 0; i < clean.length; i += chunkSize) {
-      const slice = clean.slice(i, i + chunkSize).trim();
-      pages.push({ pageNumber: pages.length + 1, text: slice });
+      pages.push({ pageNumber: pages.length + 1, text: clean.slice(i, i + chunkSize).trim() });
     }
-    return { pages, emptyPages, lowTextPages: [] };
+    return { pages, emptyPages: [], lowTextPages: [] };
   }
 
+  /** الوظيفة: قراءة وتحسين تنسيق ملفات JSON */
   async function extractJson(file) {
     const raw = await file.text();
     let formatted = raw;
-    try {
-      const parsed = JSON.parse(raw);
-      formatted = JSON.stringify(parsed, null, 2);
-    } catch {
-      // keep raw string
-    }
+    try { formatted = JSON.stringify(JSON.parse(raw), null, 2); } catch {}
     return extractTextFile(new File([formatted], file.name, { type: "text/plain" }));
   }
 
+  /** الوظيفة: تحويل صفوف CSV إلى سجلات نصية واضحة مربوطة بأسماء الأعمدة */
   async function extractCsv(file) {
-    const raw = await file.text();
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim());
-    if (!lines.length) {
-      return { pages: [{ pageNumber: 1, text: "" }], emptyPages: [1], lowTextPages: [] };
-    }
+    const lines = (await file.text()).split(/\r?\n/).filter((l) => l.trim());
+    if (!lines.length) return { pages: [{ pageNumber: 1, text: "" }], emptyPages: [1], lowTextPages: [] };
     const headers = lines[0].split(",").map((h) => h.trim());
     const rows = lines.slice(1).map((line, idx) => {
       const cols = line.split(",");
-      const mapped = headers.map((h, i) => `${h}: ${(cols[i] || "").trim()}`).join(" | ");
-      return `سجل ${idx + 1}: ${mapped}`;
+      return `سجل ${idx + 1}: ${headers.map((h, i) => `${h}: ${(cols[i] || "").trim()}`).join(" | ")}`;
     });
-
     const pages = [];
-    const perPage = 25;
-    for (let i = 0; i < rows.length; i += perPage) {
-      pages.push({
-        pageNumber: pages.length + 1,
-        text: rows.slice(i, i + perPage).join("\n"),
-      });
+    for (let i = 0; i < rows.length; i += 25) {
+      pages.push({ pageNumber: pages.length + 1, text: rows.slice(i, i + 25).join("\n") });
     }
     return { pages: pages.length ? pages : [{ pageNumber: 1, text: lines[0] }], emptyPages: [], lowTextPages: [] };
   }
 
-  /* ---------------- Auto Analysis & Index ---------------- */
+  /* ---------------- 8) التحليل التلقائي وبناء الفهرس ---------------- */
+
+  /** الوظيفة: استخراج إحصائيات الكتاب وأبرز الكلمات المفتاحية ومقتطفات البداية */
   function analyzeBook(pages) {
     const fullText = pages.map((p) => p.text).join("\n");
     const tokens = tokenize(fullText);
@@ -718,36 +645,20 @@
 
     const previewLines = [];
     for (const p of pages) {
-      if (p.text.length >= 40) {
-        previewLines.push(`ص ${p.pageNumber}: ${p.text.slice(0, 140)}...`);
-      }
+      if (p.text.length >= 40) previewLines.push(`ص ${p.pageNumber}: ${p.text.slice(0, 140)}...`);
       if (previewLines.length >= 4) break;
     }
 
-    const index = pages.map((p) => ({
-      pageNumber: p.pageNumber,
-      charCount: p.text.length,
-      keywords: tokenize(p.text).slice(0, 20),
-    }));
-
-    return {
-      wordCount: tokens.length,
-      topKeywords,
-      summaryPreview: previewLines.join("\n"),
-      index,
-    };
+    return { wordCount: tokens.length, topKeywords, summaryPreview: previewLines.join("\n") };
   }
 
+  /** الوظيفة: إنشاء رسالة الترحيب والتحليل التلقائي بعد رفع أي كتاب */
   function buildAutoAnalysisMessage(book) {
     const issues = [];
-    if (book.emptyPages.length) {
-      issues.push(`صفحات فارغة: ${book.emptyPages.join("، ")}`);
-    }
-    if (book.lowTextPages.length) {
-      issues.push(`صفحات مصورة/منخفضة النص: ${book.lowTextPages.join("، ")}`);
-    }
+    if (book.emptyPages.length) issues.push(`صفحات فارغة: ${book.emptyPages.join("، ")}`);
+    if (book.lowTextPages.length) issues.push(`صفحات مصورة/ضعيفة النص: ${book.lowTextPages.join("، ")}`);
 
-    const readableCount = book.pageCount - book.emptyPages.length - book.lowTextPages.length;
+    const readable = Math.max(0, book.pageCount - book.emptyPages.length - book.lowTextPages.length);
     const kwText = book.analysis.topKeywords.slice(0, 8).join("، ") || "غير كافية";
 
     return {
@@ -757,17 +668,19 @@
       content: [
         `### تم تحليل الكتاب وتجهيز الذاكرة المرجعية ✅`,
         `**الملف:** ${book.name}`,
-        `**عدد الصفحات/الأقسام:** ${book.pageCount} (المقروءة بوضوح: ${Math.max(0, readableCount)})`,
+        `**عدد الصفحات/الأقسام:** ${book.pageCount} (المقروءة بوضوح: ${readable})`,
         `**إجمالي الكلمات المفهرسة:** ${book.wordCount.toLocaleString("en")}`,
         `**أبرز المحاور/الكلمات المفتاحية:** ${kwText}`,
         issues.length ? `**تنبيه الجودة:** ${issues.join(" | ")}` : `**حالة النص:** ممتازة وجاهزة للبحث والتلخيص.`,
-        `\nيمكنك الآن طرح أي سؤال من محتوى الكتاب، طلب تلخيص نطاق صفحات (مثلاً: *لخص من صفحة 1 إلى 5*)، أو طلب **20 سؤال MCQ** ليتم توليدها على دفعتين (10+10) تلقائياً.`,
+        `\nاسألني أي سؤال عن هذا الكتاب، أو اطلب تلخيص نطاق صفحات، أو **20 سؤال MCQ** (تُولّد تلقائياً على دفعتين 10+10).`,
       ].join("\n"),
       pages: [],
     };
   }
 
-  /* ---------------- Book Switching & Deletion ---------------- */
+  /* ---------------- 9) إدارة المكتبة (تبديل، حذف، مسح) ---------------- */
+
+  /** الوظيفة: التبديل إلى كتاب محدد واسترجاع محادثته المحفوظة */
   async function selectBook(bookId, closeDrawer = true) {
     const book = state.books.find((b) => b.id === bookId) || (await StudyStorage.getBook(bookId));
     if (!book) return;
@@ -779,41 +692,36 @@
     if (closeDrawer) closeMobileSidebar();
   }
 
+  /** الوظيفة: حذف كتاب واحد ومحادثته */
   async function handleDeleteBook(bookId) {
     const target = state.books.find((b) => b.id === bookId);
-    if (!target) return;
-    if (!confirm(`هل تريد حذف "${target.name}" مع سجل المحادثة الخاص به؟`)) return;
-
+    if (!target || !confirm(`هل تريد حذف "${target.name}" مع سجل المحادثة الخاص به؟`)) return;
     await StudyStorage.deleteBook(bookId);
     state.books = await StudyStorage.getAllBooks();
-
     if (state.activeBook?.id === bookId) {
       state.activeBook = null;
       state.messages = [];
       await StudyStorage.saveSetting("activeBookId", null);
     }
-
     renderLibrary();
     renderWorkspace();
     showToast("تم حذف الكتاب من المكتبة.", "success");
   }
 
+  /** الوظيفة: مسح المكتبة بالكامل */
   async function handleClearLibrary() {
-    if (!state.books.length) return;
-    if (!confirm("هل أنت متأكد من مسح المكتبة بالكامل مع جميع المحادثات؟")) return;
-
+    if (!state.books.length || !confirm("هل أنت متأكد من مسح المكتبة بالكامل مع جميع المحادثات؟")) return;
     await StudyStorage.clearLibrary();
     state.books = [];
     state.activeBook = null;
     state.messages = [];
     await StudyStorage.saveSetting("activeBookId", null);
-
     renderLibrary();
     renderWorkspace();
     showToast("تم مسح المكتبة بالكامل.", "success");
   }
 
-  /* ---------------- Book Info Modal ---------------- */
+  /** الوظيفة: عرض نافذة تفاصيل الكتاب والكلمات المفتاحية */
   function openBookInfoModal() {
     const book = state.activeBook;
     if (!book) return;
@@ -832,14 +740,6 @@
       <div class="info-section">
         <h4>بيانات الملف</h4>
         <div>النوع: <code>${escapeHtml(book.type.toUpperCase())}</code> • الحجم: ${formatBytes(book.size)}</div>
-        ${
-          book.emptyPages.length || book.lowTextPages.length
-            ? `<div style="margin-top:6px;color:var(--warning);">
-                صفحات فارغة: ${book.emptyPages.join("، ") || "لا يوجد"} |
-                مصورة/ضعيفة النص: ${book.lowTextPages.join("، ") || "لا يوجد"}
-              </div>`
-            : `<div style="margin-top:6px;color:var(--accent-emerald);">جميع الصفحات تحتوي على نص قابل للبحث.</div>`
-        }
       </div>
       <div class="info-section">
         <h4>أبرز الكلمات المفتاحية</h4>
@@ -853,7 +753,9 @@
     openModal("bookInfoModal");
   }
 
-  /* ---------------- Retrieval & Strict Grounding ---------------- */
+  /* ---------------- 10) البحث داخل الكتاب وتجميع السياق ---------------- */
+
+  /** الوظيفة: استخراج نطاق صفحات إن كتبه المستخدم (مثلاً: من صفحة 1 إلى 5) */
   function parsePageRange(query, maxPage) {
     const m = query.match(/(?:من\s*)?(?:صفح[ةه]|ص)\s*(\d+)\s*(?:إلى|الى|حتى|-|–)\s*(?:صفح[ةه]|ص)?\s*(\d+)/i);
     if (!m) return null;
@@ -862,20 +764,20 @@
     return start <= end ? { start, end } : null;
   }
 
+  /** الوظيفة: جلب أكثر الصفحات ارتباطاً بسؤال المستخدم لإرسالها للذكاء الاصطناعي */
   function retrieveRelevantPages(query, book, maxChars = CONFIG.MAX_CONTEXT_CHARS) {
+    const readable = book.pages.filter((p) => p.text.length > 0);
     const range = parsePageRange(query, book.pageCount);
     if (range) {
-      const selected = book.pages.filter((p) => p.pageNumber >= range.start && p.pageNumber <= range.end);
-      return packPages(selected, maxChars);
+      return packPages(readable.filter((p) => p.pageNumber >= range.start && p.pageNumber <= range.end), maxChars);
     }
 
     const qTokens = tokenize(query);
     if (!qTokens.length) {
-      return packPages(book.pages.filter((p) => p.text.length > 0).slice(0, 6), maxChars);
+      return packPages(sampleSpreadPages(readable, 10), maxChars);
     }
 
-    const scored = book.pages
-      .filter((p) => p.text.length > 0)
+    const scored = readable
       .map((p) => {
         const norm = normalizeArabic(p.text);
         let score = 0;
@@ -887,12 +789,22 @@
       .sort((a, b) => b.score - a.score);
 
     const hits = scored.filter((s) => s.score > 0).map((s) => s.page);
-    if (!hits.length) {
-      return { text: "", pages: [], hasMatch: false };
-    }
-    return packPages(hits.slice(0, 8), maxChars);
+    // إذا لم يجد تطابقاً حرفياً، نرسل عينة موزعة من الكتاب ليتمكن النموذج من الإجابة بمرونة
+    return hits.length
+      ? packPages(hits.slice(0, 10), maxChars)
+      : packPages(sampleSpreadPages(readable, 8), maxChars);
   }
 
+  /** الوظيفة: اختيار صفحات موزعة على طول الكتاب للأسئلة العامة والتلخيص */
+  function sampleSpreadPages(pages, count) {
+    if (pages.length <= count) return pages;
+    const out = [];
+    const step = (pages.length - 1) / (count - 1);
+    for (let i = 0; i < count; i++) out.push(pages[Math.round(i * step)]);
+    return out;
+  }
+
+  /** الوظيفة: تجميع الصفحات المختارة في نص واحد منظم بأرقام الصفحات */
   function packPages(pages, maxChars) {
     let text = "";
     const nums = [];
@@ -905,35 +817,36 @@
     return { text: text.trim(), pages: nums, hasMatch: nums.length > 0 };
   }
 
+  /** الوظيفة: اكتشاف ما إذا كان المستخدم يطلب أسئلة MCQ وتحديد عددها */
   function detectMcqRequest(query) {
-    const isMcq = /mcq|اختيار\s*من\s*متعدد|اسئل[ةه]|أسئل[ةه]|كويز|اختبار/i.test(query);
-    if (!isMcq) return 0;
-    const countMatch = query.match(/(\d+)/);
-    const count = countMatch ? parseInt(countMatch[1], 10) : 10;
-    return Math.min(40, Math.max(1, count));
+    if (!/mcq|اختيار\s*من\s*متعدد|اسئل[ةه]|أسئل[ةه]|كويز|اختبار/i.test(query)) return 0;
+    const m = query.match(/(\d+)/);
+    return Math.min(40, Math.max(1, m ? parseInt(m[1], 10) : 10));
   }
 
-  /* ---------------- Chat Handling & Batching ---------------- */
+  /** الوظيفة: التحقق من رسائل الترحيب اليومية للرد عليها بلطف */
+  function isGreeting(text) {
+    return /^(هلو|هلا|مرحبا|مرحباً|السلام عليكم|سلام|اهلا|أهلاً|صباح الخير|مساء الخير|hi|hello)[\s!؟.،]*$/i.test(
+      text.trim()
+    );
+  }
+
+  /* ---------------- 11) إرسال الرسائل والدفعات التلقائية ---------------- */
+
+  /** الوظيفة: استقبال سؤال المستخدم وإرساله وتحديث المحادثة المحفوظة */
   async function handleSendMessage() {
     const prompt = dom.messageInput.value.trim();
     if (!prompt || state.isBusy) return;
 
     if (!state.activeBook) {
-      showToast("ارفع كتاباً أولاً حتى أتمكن من الإجابة من محتواه.", "warning");
-      return;
-    }
-
-    if (getRemainingQuota() <= 0) {
-      showToast("استنفدت الحد اليومي المجاني (10 رسائل). فعّل اشتراك Pro للاستمرار.", "error", 5000);
-      openModal("settingsModal", "subTab");
+      showToast("ارفع كتاباً أولاً حتى أتمكن من مساعدتك.", "warning");
       return;
     }
 
     dom.messageInput.value = "";
     autoResizeTextarea();
 
-    const userMsg = { id: uid("msg"), role: "user", content: prompt, timestamp: Date.now() };
-    state.messages.push(userMsg);
+    state.messages.push({ id: uid("msg"), role: "user", content: prompt, timestamp: Date.now() });
     renderMessages();
     await StudyStorage.saveChat(state.activeBook.id, state.messages);
 
@@ -941,47 +854,47 @@
     dom.sendBtn.disabled = true;
 
     try {
-      const mcqCount = detectMcqRequest(prompt);
       let reply;
+      const mcqCount = detectMcqRequest(prompt);
 
-      if (mcqCount > CONFIG.MCQ_BATCH_SIZE) {
+      if (isGreeting(prompt)) {
+        reply = {
+          content:
+            `أهلاً بك! أنا **Study-Bot**، وجاهز أجاوبك على أي سؤال يخص كتاب **"${state.activeBook.name}"** (${state.activeBook.pageCount} صفحة).\n` +
+            `تگدر تسألني عن أي موضوع أو فصل، تطلب تلخيص صفحات محددة، أو توليد **20 سؤال MCQ** مع الإجابات.`,
+          pages: [],
+        };
+      } else if (mcqCount > CONFIG.MCQ_BATCH_SIZE) {
         reply = await runBatchedMcq(prompt, mcqCount);
+        trackEvent("batch_mcq_generated", { count: mcqCount });
       } else {
-        setProgress(true, "جاري البحث داخل الكتاب النشط وتحضير الإجابة...", 45, "معالجة");
+        setProgress(true, "جاري تحليل السؤال والبحث داخل الكتاب...", 50, "معالجة");
         reply = await generateAnswer(prompt);
       }
 
-      const botMsg = {
+      state.messages.push({
         id: uid("msg"),
         role: "assistant",
         content: reply.content,
         pages: reply.pages || [],
         timestamp: Date.now(),
-      };
-
-      state.messages.push(botMsg);
+      });
       await StudyStorage.saveChat(state.activeBook.id, state.messages);
-
-      // Increment daily usage only on success
-      if (!isProActive()) {
-        if (state.usage.date !== todayKey()) {
-          state.usage = { date: todayKey(), count: 0 };
-        }
-        state.usage.count += 1;
-        await StudyStorage.saveSetting("usage", state.usage);
-      }
-
-      renderPlanUI();
+      trackEvent("chat_message_sent", { mode: state.apiSettings.mode });
       renderMessages();
     } catch (err) {
       console.error(err);
-      showToast(err.message || "حدث خطأ أثناء توليد الإجابة.", "error", 5000);
+      showToast(err.message || "حدث خطأ أثناء الاتصال بالنموذج.", "error", 5500);
       state.messages.push({
         id: uid("msg"),
         role: "assistant",
-        content: `تعذر إتمام الطلب: ${err.message || "خطأ غير متوقع."}\nتأكد من إعدادات API/Proxy أو جرّب الوضع المحلي من الإعدادات.`,
+        content:
+          `تعذر إتمام الطلب:\n${err.message || "خطأ غير متوقع."}\n\n` +
+          `اضغط زر **الإعدادات** ثم **اختبار المفتاح وجلب النماذج المتاحة** للتأكد من أن المفتاح والنموذج متوافقان.`,
         timestamp: Date.now(),
       });
+      await StudyStorage.saveChat(state.activeBook.id, state.messages);
+      trackEvent("api_error", { message: String(err.message || err).slice(0, 120) });
       renderMessages();
     } finally {
       state.isBusy = false;
@@ -990,40 +903,32 @@
     }
   }
 
+  /** الوظيفة: تقسيم طلبات الأسئلة الكبيرة (مثل 20 MCQ) إلى دفعات 10+10 ودمجها */
   async function runBatchedMcq(originalPrompt, totalCount) {
     const batchSize = CONFIG.MCQ_BATCH_SIZE;
     const batches = Math.ceil(totalCount / batchSize);
     const mergedParts = [];
     const usedPages = new Set();
-
     const readablePages = state.activeBook.pages.filter((p) => p.text.length >= 25);
 
     for (let b = 0; b < batches; b++) {
       const startNum = b * batchSize + 1;
       const countInBatch = Math.min(batchSize, totalCount - b * batchSize);
-      const pct = ((b + 0.5) / batches) * 100;
+      setProgress(true, `توليد أسئلة MCQ (${countInBatch} سؤال)...`, ((b + 0.5) / batches) * 100, `دفعة ${b + 1} / ${batches}`);
 
-      setProgress(
-        true,
-        `توليد أسئلة MCQ على دفعات (${countInBatch} سؤال)...`,
-        pct,
-        `دفعة ${b + 1} / ${batches}`
-      );
-
-      // Distribute pages across batches to avoid repetition
       const sliceSize = Math.max(1, Math.ceil(readablePages.length / batches));
       const slicePages = readablePages.slice(b * sliceSize, (b + 1) * sliceSize);
       const packed = packPages(slicePages.length ? slicePages : readablePages, CONFIG.MAX_CONTEXT_CHARS);
       packed.pages.forEach((p) => usedPages.add(p));
 
-      const batchPrompt = `ولّد ${countInBatch} سؤال اختيار من متعدد (MCQ) بدءاً من الرقم ${startNum} حتى ${startNum + countInBatch - 1} حصراً من النص المرفق. لكل سؤال أعطِ 4 خيارات (أ، ب، ج، د) ثم اذكر الإجابة الصحيحة مع رقم الصفحة إن وجد. الطلب الأصلي: ${originalPrompt}`;
+      const batchPrompt =
+        `ولّد ${countInBatch} سؤال اختيار من متعدد (MCQ) مرقمة من ${startNum} إلى ${startNum + countInBatch - 1} حصراً من النص المرفق.\n` +
+        `لكل سؤال أعطِ 4 خيارات (أ، ب، ج، د)، ثم اكتب الإجابة الصحيحة ورقم الصفحة إن وجد.\nطلب المستخدم: ${originalPrompt}`;
 
-      let text;
-      if (state.apiSettings.mode === "local") {
-        text = localGenerateMcqBatch(slicePages.length ? slicePages : readablePages, startNum, countInBatch);
-      } else {
-        text = await callRemoteAI(batchPrompt, packed.text, state.activeBook.name);
-      }
+      const text =
+        state.apiSettings.mode === "local"
+          ? localGenerateMcqBatch(slicePages.length ? slicePages : readablePages, startNum, countInBatch)
+          : await callRemoteAI(batchPrompt, packed.text, state.activeBook.name);
 
       mergedParts.push(`### الدفعة ${b + 1} (الأسئلة ${startNum}–${startNum + countInBatch - 1})\n${text}`);
     }
@@ -1034,34 +939,21 @@
     };
   }
 
+  /** الوظيفة: توليد الإجابة إما من الوضع المحلي أو من API/Proxy */
   async function generateAnswer(prompt) {
     const context = retrieveRelevantPages(prompt, state.activeBook);
-
     if (state.apiSettings.mode === "local") {
       return localFallbackAnswer(prompt, context);
     }
-
-    if (!context.hasMatch && !/لخص|ملخص|محتوى|فهرس|مصطلح|اسئل|أسئل|mcq/i.test(prompt)) {
-      return {
-        content: `لم أعثر على معلومة مطابقة داخل الكتاب النشط ("${state.activeBook.name}"). حاول صياغة السؤال بكلمات مفتاحية أدق أو حدّد رقم الصفحة.`,
-        pages: [],
-      };
-    }
-
-    const contextText = context.hasMatch
-      ? context.text
-      : packPages(state.activeBook.pages.filter((p) => p.text.length > 0), CONFIG.MAX_CONTEXT_CHARS).text;
-
-    const text = await callRemoteAI(prompt, contextText, state.activeBook.name);
+    const text = await callRemoteAI(prompt, context.text, state.activeBook.name);
     return { content: text, pages: context.pages };
   }
 
-  /* ---------------- Local Smart Fallback (Works Offline) ---------------- */
-  function localFallbackAnswer(prompt, context) {
-    const isSummary = /لخص|ملخص|أفكار|افكار|نبذ[ةه]/i.test(prompt);
-    const isTerms = /مصطلح|تعريف|كلمات/i.test(prompt);
-    const mcqCount = detectMcqRequest(prompt);
+  /* ---------------- 12) الوضع المحلي الاحتياطي (بدون API) ---------------- */
 
+  /** الوظيفة: إجابة سريعة محلية من محتوى الكتاب عند اختيار الوضع المحلي */
+  function localFallbackAnswer(prompt, context) {
+    const mcqCount = detectMcqRequest(prompt);
     if (mcqCount > 0) {
       const readable = state.activeBook.pages.filter((p) => p.text.length >= 25);
       return {
@@ -1070,53 +962,29 @@
       };
     }
 
-    if (isTerms) {
-      return {
-        content: [
-          `### أبرز المصطلحات والمحاور المتكررة في الكتاب (الوضع المحلي)`,
-          state.activeBook.analysis.topKeywords.map((k, i) => `${i + 1}. **${k}**`).join("\n"),
-          `\n*ملاحظة:* للحصول على تعاريف معمّقة وصياغة أكاديمية، اربط API أو Proxy من زر الإعدادات.`,
-        ].join("\n"),
-        pages: [],
-      };
-    }
-
-    if (!context.hasMatch && !isSummary) {
-      return {
-        content: `لم ترد هذه المعلومة بوضوح في الصفحات المقروءة من "${state.activeBook.name}".\nتأكد من صياغة السؤال أو تحقّق من تنبيه الصفحات الفارغة/المصورة إن وجد.`,
-        pages: [],
-      };
-    }
-
-    const excerptLines = (context.text || state.activeBook.analysis.summaryPreview)
+    const lines = (context.text || state.activeBook.analysis.summaryPreview)
       .split("\n")
       .filter((l) => l.trim())
-      .slice(0, isSummary ? 10 : 7)
+      .slice(0, 9)
       .join("\n");
 
     return {
-      content: [
-        isSummary ? `### ملخص مبدئي من الكتاب النشط (الوضع المحلي)` : `### أقرب ما ورد في الكتاب النشط`,
-        excerptLines,
-        `\n*ملاحظة:* أنت تعمل حالياً على **الوضع المحلي الذكي** بدون مفتاح API. يمكنك ربط مفتاحك أو Proxy من **الإعدادات** للحصول على إجابات وتحليلات أعمق.`,
-      ].join("\n"),
+      content: `### مقتطفات مرتبطة من الكتاب (الوضع المحلي)\n${lines}\n\n*ملاحظة:* فعّل وضع API مباشر من الإعدادات للحصول على شرح وتفاعل كامل.`,
       pages: context.pages,
     };
   }
 
+  /** الوظيفة: توليد أسئلة MCQ محلياً من جمل الكتاب */
   function localGenerateMcqBatch(pages, startNum, count) {
     const sentences = [];
     for (const p of pages) {
-      const parts = p.text
+      p.text
         .split(/[.!؟\n]+/)
         .map((s) => s.trim())
-        .filter((s) => s.length >= 35 && s.length <= 180);
-      parts.forEach((s) => sentences.push({ pageNumber: p.pageNumber, text: s }));
+        .filter((s) => s.length >= 35 && s.length <= 180)
+        .forEach((s) => sentences.push({ pageNumber: p.pageNumber, text: s }));
     }
-
-    if (!sentences.length) {
-      return "لا توجد جمل نصية كافية في هذا النطاق لتوليد أسئلة اختيار من متعدد.";
-    }
+    if (!sentences.length) return "لا توجد جمل نصية كافية لتوليد أسئلة اختيار من متعدد.";
 
     const keywords = state.activeBook.analysis.topKeywords.length
       ? state.activeBook.analysis.topKeywords
@@ -1124,91 +992,148 @@
 
     const questions = [];
     const answers = [];
-
     for (let i = 0; i < count; i++) {
       const src = sentences[i % sentences.length];
-      const words = tokenize(src.text).filter((w) => w.length >= 3);
-      const correct = words[0] || keywords[i % keywords.length];
+      const correct = tokenize(src.text).find((w) => w.length >= 3) || keywords[i % keywords.length];
       const distractors = keywords.filter((k) => k !== correct).slice(0, 3);
       while (distractors.length < 3) distractors.push(`خيار ${distractors.length + 1}`);
-
       const masked = src.text.replace(new RegExp(correct, "i"), "________");
-      const qNum = startNum + i;
       const options = [correct, ...distractors];
-      const letter = ["أ", "ب", "ج", "د"][i % 4];
-      // Rotate options deterministically
       const shift = i % 4;
       const rotated = options.map((_, idx) => options[(idx - shift + 4) % 4]);
-
+      const qNum = startNum + i;
       questions.push(
-        `**س${qNum} (ص ${src.pageNumber}):** أكمل العبارة وفقاً للنص: «${masked}»\n` +
+        `**س${qNum} (ص ${src.pageNumber}):** أكمل العبارة: «${masked}»\n` +
           `أ) ${rotated[0]}  |  ب) ${rotated[1]}  |  ج) ${rotated[2]}  |  د) ${rotated[3]}`
       );
-      answers.push(`س${qNum}: **${letter}** (${correct})`);
+      answers.push(`س${qNum}: **${["أ", "ب", "ج", "د"][shift]}** (${correct})`);
     }
-
     return `${questions.join("\n\n")}\n\n**مفتاح الإجابات:**\n${answers.join(" • ")}`;
   }
 
-  /* ---------------- Remote API / Proxy Adapter ---------------- */
+  /* ---------------- 13) الاتصال بـ Gemini API / OpenAI / Proxy ---------------- */
+
+  /** الوظيفة: جلب قائمة نماذج Gemini المتاحة للمفتاح باستخدام ترويسة x-goog-api-key */
+  async function fetchAvailableGeminiModels(apiKey) {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+      method: "GET",
+      headers: { "x-goog-api-key": apiKey },
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`فشل التحقق من المفتاح (${res.status}): ${body.slice(0, 180)}`);
+    }
+    const data = await res.json();
+    return (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m) => String(m.name || "").replace(/^models\//, ""))
+      .filter(Boolean);
+  }
+
+  /** الوظيفة: إرسال طلب واحد إلى نموذج Gemini محدد */
+  async function invokeGeminiModel(model, apiKey, systemPrompt, userContent) {
+    const cleanModel = String(model).replace(/^models\//, "").trim();
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userContent }] }],
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      const err = new Error(`خطأ من Gemini API (${res.status}): ${errText.slice(0, 220)}`);
+      err.status = res.status;
+      throw err;
+    }
+
+    const data = await res.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || "لم يصل رد نصي من النموذج.";
+  }
+
+  /** الوظيفة: توجيه الطلب إلى Proxy أو Gemini (مع تبديل تلقائي عند 404) أو OpenAI */
   async function callRemoteAI(userPrompt, contextText, bookName) {
     const systemPrompt =
-      `أنت Study-Bot، مساعد دراسي عربي دقيق.\n` +
-      `التزم التزاماً صارماً بالإجابة حصراً من المقتطفات المرفقة من كتاب "${bookName}".\n` +
-      `اذكر أرقام الصفحات عندما تكون متاحة في المقتطفات.\n` +
-      `إذا لم ترد المعلومة في النص المرفق، صرّح بوضوح أن المعلومة غير موجودة في الكتاب النشط دون اختلاق.`;
+      `أنت Study-Bot، مساعد دراسي عربي ودود ودقيق.\n` +
+      `أجب على جميع أسئلة المستخدم المتعلقة بالكتاب النشط "${bookName}" اعتماداً أساسياً على المقتطفات المرفقة.\n` +
+      `اذكر أرقام الصفحات كلما توفرت، ونظّم إجابتك بوضوح.\n` +
+      `إذا سأل المستخدم عن معلومة غير مذكورة إطلاقاً في المقتطفات، صرّح بوضوح أن المعلومة غير واردة في الجزء المقروء من الكتاب.`;
 
-    const fullUserContent = `مقتطفات من الكتاب:\n${contextText}\n\n---\nالطلب:\n${userPrompt}`;
-
+    const fullUserContent = `مقتطفات من كتاب "${bookName}":\n${contextText}\n\n---\nسؤال المستخدم:\n${userPrompt}`;
     const cfg = state.apiSettings;
 
-    // 1) Backend / Proxy Mode (Recommended for production)
+    // 1) وضع Proxy الآمن
     if (cfg.mode === "proxy") {
       if (!cfg.proxyUrl) throw new Error("يرجى إدخال رابط الخادم (Proxy URL) في الإعدادات.");
       const headers = { "Content-Type": "application/json" };
       if (cfg.proxyToken) headers.Authorization = `Bearer ${cfg.proxyToken}`;
-
       const res = await fetch(cfg.proxyUrl, {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          systemPrompt,
-          prompt: userPrompt,
-          context: contextText,
-          bookName,
-          model: cfg.model,
-        }),
+        body: JSON.stringify({ systemPrompt, prompt: userPrompt, context: contextText, bookName, model: cfg.model }),
       });
       if (!res.ok) throw new Error(`رفض الخادم الطلب (${res.status}).`);
       const data = await res.json();
       return data.reply || data.text || data.content || JSON.stringify(data);
     }
 
-    // 2) Direct API Mode
     if (!cfg.apiKey) throw new Error("يرجى إدخال مفتاح API في الإعدادات أو التبديل إلى الوضع المحلي.");
 
+    // 2) وضع Gemini المباشر مع حماية من خطأ 404 وتبديل تلقائي للنموذج المتاح
     if (cfg.provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        cfg.model || "gemini-2.0-flash"
-      )}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const candidates = [...new Set([cfg.model, ...CONFIG.GEMINI_FALLBACK_MODELS].filter(Boolean))];
+      let lastErr = null;
 
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: fullUserContent }] }],
-        }),
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`خطأ من Gemini API (${res.status}): ${errText.slice(0, 140)}`);
+      for (const candidate of candidates) {
+        try {
+          const text = await invokeGeminiModel(candidate, cfg.apiKey, systemPrompt, fullUserContent);
+          if (candidate !== state.apiSettings.model) {
+            state.apiSettings.model = candidate;
+            await StudyStorage.saveSetting("apiSettings", state.apiSettings);
+            syncSettingsForm();
+            renderWorkspace();
+          }
+          return text;
+        } catch (err) {
+          lastErr = err;
+          if (err.status !== 404) break;
+        }
       }
-      const data = await res.json();
-      return data.candidates?.[0]?.content?.parts?.[0]?.text || "لم يصل رد نصي من النموذج.";
+
+      // محاولة أخيرة عبر جلب قائمة النماذج الفعلية المتاحة للمفتاح
+      if (lastErr?.status === 404) {
+        const available = await fetchAvailableGeminiModels(cfg.apiKey);
+        const preferred =
+          available.find((m) => /flash/i.test(m) && !/lite|preview/i.test(m)) ||
+          available.find((m) => /flash/i.test(m)) ||
+          available[0];
+        if (preferred) {
+          const text = await invokeGeminiModel(preferred, cfg.apiKey, systemPrompt, fullUserContent);
+          state.apiSettings.model = preferred;
+          await StudyStorage.saveSetting("apiSettings", state.apiSettings);
+          syncSettingsForm();
+          renderWorkspace();
+          return text;
+        }
+      }
+
+      if (lastErr?.status === 401 && cfg.apiKey.startsWith("AQ.")) {
+        throw new Error(
+          "المفتاح من نوع AQ. رُفض من المتصفح (401 ACCESS_TOKEN_TYPE_UNSUPPORTED). " +
+            "جرّب توليد مفتاح قياسي يبدأ بـ AIza من Google Cloud / AI Studio أو الربط عبر خادم Proxy."
+        );
+      }
+      throw lastErr || new Error("تعذر الاتصال بـ Gemini API.");
     }
 
-    // OpenAI-compatible
+    // 3) وضع OpenAI المتوافق
     const res = await fetch(cfg.baseUrl || "https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -1225,30 +1150,72 @@
     });
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`خطأ من API (${res.status}): ${errText.slice(0, 140)}`);
+      throw new Error(`خطأ من API (${res.status}): ${errText.slice(0, 180)}`);
     }
     const data = await res.json();
     return data.choices?.[0]?.message?.content || "لم يصل رد نصي من النموذج.";
   }
 
-  /* ---------------- Settings & Manual Activation ---------------- */
+  /* ---------------- 14) إدارة نافذة الإعدادات واختبار المفتاح ---------------- */
+
+  /** الوظيفة: مزامنة قيم الإعدادات المحفوظة مع حقول النافذة */
   function syncSettingsForm() {
     dom.apiModeSelect.value = state.apiSettings.mode;
     dom.proxyUrlInput.value = state.apiSettings.proxyUrl || "";
     dom.proxyTokenInput.value = state.apiSettings.proxyToken || "";
     dom.apiProviderSelect.value = state.apiSettings.provider || "gemini";
     dom.apiBaseUrlInput.value = state.apiSettings.baseUrl || "";
-    dom.apiModelInput.value = state.apiSettings.model || "gemini-2.0-flash";
+    dom.apiModelInput.value = state.apiSettings.model || DEFAULT_API_SETTINGS.model;
     dom.apiKeyInput.value = state.apiSettings.apiKey || "";
     updateApiFieldVisibility();
   }
 
+  /** الوظيفة: إظهار الحقول المناسبة فقط حسب الوضع والمزود المختار */
   function updateApiFieldVisibility() {
     const mode = dom.apiModeSelect.value;
+    const provider = dom.apiProviderSelect.value;
     dom.proxyFields.hidden = mode !== "proxy";
     dom.directFields.hidden = mode !== "direct";
+    dom.baseUrlGroup.hidden = provider === "gemini";
   }
 
+  /** الوظيفة: اختبار مفتاح Gemini وجلب النماذج المتاحة فعلياً لحساب المستخدم */
+  async function handleTestApiConnection() {
+    const apiKey = dom.apiKeyInput.value.trim();
+    const provider = dom.apiProviderSelect.value;
+    dom.apiTestResult.hidden = false;
+    dom.apiTestResult.className = "test-result";
+    dom.apiTestResult.textContent = "جاري فحص المفتاح والاتصال...";
+
+    if (!apiKey) {
+      dom.apiTestResult.classList.add("err");
+      dom.apiTestResult.textContent = "أدخل مفتاح API أولاً.";
+      return;
+    }
+
+    if (provider !== "gemini") {
+      dom.apiTestResult.textContent = "اختبار النماذج التلقائي مدعوم حالياً لمزود Gemini. احفظ الإعدادات وجرّب إرسال سؤال.";
+      return;
+    }
+
+    try {
+      const models = await fetchAvailableGeminiModels(apiKey);
+      if (!models.length) throw new Error("المفتاح صحيح لكن لا توجد نماذج متاحة.");
+      const best = models.find((m) => /flash/i.test(m)) || models[0];
+      dom.apiModelInput.value = best;
+      const listEl = document.getElementById("geminiModelsList");
+      if (listEl) {
+        listEl.innerHTML = models.slice(0, 15).map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+      }
+      dom.apiTestResult.classList.add("ok");
+      dom.apiTestResult.textContent = `الاتصال ناجح ✓ تم اختيار النموذج المتاح: ${best}`;
+    } catch (err) {
+      dom.apiTestResult.classList.add("err");
+      dom.apiTestResult.textContent = err.message;
+    }
+  }
+
+  /** الوظيفة: حفظ إعدادات الاتصال الجديدة داخل IndexedDB */
   async function handleSaveApiSettings() {
     state.apiSettings = {
       mode: dom.apiModeSelect.value,
@@ -1256,46 +1223,13 @@
       proxyToken: dom.proxyTokenInput.value.trim(),
       provider: dom.apiProviderSelect.value,
       baseUrl: dom.apiBaseUrlInput.value.trim(),
-      model: dom.apiModelInput.value.trim() || "gemini-2.0-flash",
+      model: dom.apiModelInput.value.trim() || DEFAULT_API_SETTINGS.model,
       apiKey: dom.apiKeyInput.value.trim(),
     };
     await StudyStorage.saveSetting("apiSettings", state.apiSettings);
     renderWorkspace();
     closeModal("settingsModal");
     showToast("تم حفظ إعدادات الاتصال بنجاح.", "success");
-  }
-
-  async function handleActivateCode() {
-    const code = dom.activationCodeInput.value.trim().toUpperCase();
-    if (!code) {
-      showToast("أدخل كود التفعيل أولاً.", "warning");
-      return;
-    }
-
-    // Demo pattern validation (ready to be replaced by Backend POST /api/activate)
-    const isValidPattern = /^SB-[A-Z0-9]{3,5}-[A-Z0-9]{3,5}-[A-Z0-9]{3,5}$/.test(code);
-    if (!CONFIG.DEMO_CODES.has(code) && !isValidPattern) {
-      showToast("كود التفعيل غير صالح. تحقق من الصيغة (مثال: SB-PRO-2026-DEMO).", "error");
-      return;
-    }
-
-    state.subscription = {
-      active: true,
-      code,
-      expiresAt: Date.now() + CONFIG.SUB_DAYS * 24 * 60 * 60 * 1000,
-    };
-    await StudyStorage.saveSetting("subscription", state.subscription);
-    dom.activationCodeInput.value = "";
-    renderPlanUI();
-    closeModal("settingsModal");
-    showToast("تم تفعيل اشتراك Pro بنجاح لمدة 30 يوماً (5,000 د.ع / شهر).", "success");
-  }
-
-  async function handleDeactivateCode() {
-    state.subscription = { active: false, code: "", expiresAt: 0 };
-    await StudyStorage.saveSetting("subscription", state.subscription);
-    renderPlanUI();
-    showToast("تم الرجوع إلى الباقة المجانية.", "info");
   }
 
   document.addEventListener("DOMContentLoaded", init);

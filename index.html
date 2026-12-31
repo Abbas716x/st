@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="ultra-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070a" />
+  <title>Study-Bot — مساعدك الدراسي الذكي</title>
+
+  <!-- Arabic Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- PDF.js for client-side PDF text extraction -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Subtle ambient glow layers -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="glow glow-emerald"></div>
+    <div class="glow glow-cyan"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Collapsible Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="مكتبة الكتب">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+              <path d="M9 8h6M9 12h4"></path>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-name">Study-Bot</h1>
+            <span class="brand-tag">رفيقك الدراسي الذكي</span>
+          </div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" type="button" aria-label="إغلاق القائمة">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Primary Upload Action -->
+      <div class="sidebar-actions">
+        <button id="sidebarUploadBtn" class="btn btn-primary btn-full" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <span>رفع كتاب أو ملف</span>
+        </button>
+        <p class="supported-types">PDF • TXT • MD • JSON • CSV</p>
+      </div>
+
+      <!-- Plan / Quota Card -->
+      <div id="planCard" class="plan-card">
+        <div class="plan-row">
+          <span id="planBadge" class="badge badge-neutral">الباقة المجانية</span>
+          <span id="quotaText" class="quota-text">10 / 10 متبقية</span>
+        </div>
+        <div class="quota-bar">
+          <div id="quotaFill" class="quota-fill" style="width: 100%"></div>
+        </div>
+        <button id="openActivateFromSidebar" class="link-btn" type="button">
+          تفعيل الاشتراك (5,000 د.ع / شهر)
+        </button>
+      </div>
+
+      <!-- Books List -->
+      <div class="library-section">
+        <div class="library-header">
+          <span>الكتب المحفوظة (<strong id="booksCount">0</strong>)</span>
+          <button id="clearLibraryBtn" class="text-danger-btn" type="button" title="مسح جميع الكتب">
+            مسح الكل
+          </button>
+        </div>
+        <div id="booksList" class="books-list" role="list">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Sidebar Footer -->
+      <div class="sidebar-footer">
+        <button id="themeToggleBtn" class="btn btn-ghost btn-full" type="button">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"></path>
+          </svg>
+          <span id="themeLabel">الوضع الفاتح</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Backdrop for mobile drawer -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Main Workspace -->
+    <main class="main-panel">
+      <!-- Clean Top Bar -->
+      <header class="topbar">
+        <div class="topbar-right">
+          <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="إظهار أو إخفاء المكتبة" title="المكتبة">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="17" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+
+          <div class="active-session">
+            <span id="statusDot" class="status-dot" aria-hidden="true"></span>
+            <div class="active-session-info">
+              <div id="activeBookTitle" class="active-book-title">لا يوجد كتاب نشط</div>
+              <div id="sessionStatus" class="session-status">ارفع ملفاً للبدء بالدراسة والتحليل</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-left">
+          <button id="bookInfoBtn" class="icon-btn" type="button" aria-label="ملخص وفهرس الكتاب" title="ملخص وفهرس الكتاب" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+          </button>
+          <button id="settingsBtn" class="icon-btn" type="button" aria-label="الإعدادات" title="الإعدادات">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Live Progress Banner (shown during file analysis or batch generation) -->
+      <div id="progressBanner" class="progress-banner" hidden aria-live="polite">
+        <div class="progress-meta">
+          <div class="spinner" aria-hidden="true"></div>
+          <span id="progressText">جاري قراءة الملف...</span>
+          <span id="progressCounter" class="progress-counter">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Extraction Quality Warning Banner (empty / scanned pages) -->
+      <div id="qualityBanner" class="quality-banner" hidden role="alert">
+        <div class="quality-content">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span id="qualityText"></span>
+        </div>
+        <button id="dismissQualityBtn" class="icon-btn-sm" type="button" aria-label="إخفاء التنبيه">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Chat / Study Canvas -->
+      <section id="chatContainer" class="chat-container" aria-live="polite">
+        <!-- Welcome Empty State -->
+        <div id="welcomeView" class="welcome-view">
+          <div class="welcome-hero">
+            <div class="hero-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                <path d="M2 17l10 5 10-5"></path>
+                <path d="M2 12l10 5 10-5"></path>
+              </svg>
+            </div>
+            <h2>مرحباً بك في Study-Bot</h2>
+            <p>
+              ارفع أي كتاب أو ملزمة بصيغة <strong>PDF</strong> أو ملفات نصية
+              (<strong>TXT, MD, JSON, CSV</strong>) لتحليلها فوراً، الإجابة بدقة من محتواها فقط،
+              وتوليد ملخصات وأسئلة <strong>MCQ</strong> بنظام الدفعات التلقائية.
+            </p>
+          </div>
+
+          <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="اسحب الملف هنا أو انقر للرفع">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <strong>اسحب ملفك وأفلته هنا</strong>
+            <span>أو انقر لاختيار ملف من جهازك — يتم الحفظ محلياً في المتصفح</span>
+          </div>
+
+          <div class="feature-grid">
+            <div class="feature-card">
+              <span class="feature-accent"></span>
+              <h3>ذاكرة منفصلة لكل كتاب</h3>
+              <p>تحليل وسجل محادثة مستقل لكل ملف داخل IndexedDB لا يضيع عند إعادة التحميل.</p>
+            </div>
+            <div class="feature-card">
+              <span class="feature-accent cyan"></span>
+              <h3>فحص جودة الصفحات</h3>
+              <p>كشف تلقائي للصفحات الفارغة أو المصورة مع ذكر أرقامها بوضوح.</p>
+            </div>
+            <div class="feature-card">
+              <span class="feature-accent"></span>
+              <h3>دفعات تلقائية ذكية</h3>
+              <p>توليد 20 سؤال MCQ على دفعتين (10+10) وتلخيص نطاقات الصفحات الكبيرة بسلاسة.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Messages List -->
+        <div id="messagesList" class="messages-list" hidden></div>
+      </section>
+
+      <!-- Bottom Slim Capsule Input Dock -->
+      <footer class="composer-wrap">
+        <div id="quickPrompts" class="quick-prompts" hidden>
+          <button class="chip" type="button" data-prompt="لخص لي أهم أفكار الكتاب مع ذكر أرقام الصفحات">تلخيص شامل</button>
+          <button class="chip" type="button" data-prompt="ولّد لي 20 سؤال MCQ من هذا الكتاب مع الإجابات الصحيحة">20 سؤال MCQ (10+10)</button>
+          <button class="chip" type="button" data-prompt="استخرج أهم المصطلحات والتعاريف الواردة في الكتاب">المصطلحات المهمة</button>
+          <button class="chip" type="button" data-prompt="لخص من صفحة 1 إلى صفحة 5">تلخيص ص 1–5</button>
+        </div>
+
+        <form id="chatForm" class="capsule-composer" autocomplete="off">
+          <input
+            id="fileInput"
+            type="file"
+            accept=".pdf,.txt,.md,.json,.csv,application/pdf,text/plain,text/markdown,application/json,text/csv"
+            hidden
+          />
+          <button id="attachBtn" class="composer-icon-btn" type="button" aria-label="إرفاق كتاب أو ملف" title="إرفاق ملف">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+
+          <textarea
+            id="messageInput"
+            rows="1"
+            placeholder="اسأل عن الكتاب النشط، أو اطلب تلخيصاً أو 20 سؤال MCQ..."
+            aria-label="حقل الرسالة"
+          ></textarea>
+
+          <button id="sendBtn" class="send-btn" type="submit" aria-label="إرسال" title="إرسال">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+          </button>
+        </form>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Settings & Activation Modal -->
+  <div id="settingsModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">الإعدادات والاشتراك</h2>
+        <button class="icon-btn" type="button" data-close-modal="settingsModal" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="tab-btn active" type="button" role="tab" data-tab="apiTab">اتصال الذكاء الاصطناعي</button>
+        <button class="tab-btn" type="button" role="tab" data-tab="subTab">تفعيل الاشتراك</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- API Configuration Tab -->
+        <div id="apiTab" class="tab-panel active">
+          <div class="form-group">
+            <label for="apiModeSelect">وضع التشغيل</label>
+            <select id="apiModeSelect" class="input">
+              <option value="local">الوضع المحلي الذكي (تجريبي بدون مفتاح)</option>
+              <option value="proxy">Backend / Proxy آمن (موصى به للإنتاج)</option>
+              <option value="direct">API مباشر (OpenAI-Compatible / Gemini)</option>
+            </select>
+            <p class="field-hint">
+              يمكنك لاحقاً نقل الاستدعاءات إلى خادم Proxy لحماية مفاتيح API دون تعديل واجهة التطبيق.
+            </p>
+          </div>
+
+          <div id="proxyFields" class="conditional-fields" hidden>
+            <div class="form-group">
+              <label for="proxyUrlInput">رابط الخادم (Proxy Endpoint)</label>
+              <input id="proxyUrlInput" class="input ltr" type="url" placeholder="https://your-backend.com/api/chat" />
+            </div>
+            <div class="form-group">
+              <label for="proxyTokenInput">رمز الجلسة / المستخدم (اختياري)</label>
+              <input id="proxyTokenInput" class="input ltr" type="password" placeholder="Bearer token..." />
+            </div>
+          </div>
+
+          <div id="directFields" class="conditional-fields" hidden>
+            <div class="form-group">
+              <label for="apiProviderSelect">المزود</label>
+              <select id="apiProviderSelect" class="input">
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI / متوافق (Chat Completions)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="apiBaseUrlInput">Base URL</label>
+              <input id="apiBaseUrlInput" class="input ltr" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
+            </div>
+            <div class="form-group">
+              <label for="apiModelInput">اسم النموذج (Model)</label>
+              <input id="apiModelInput" class="input ltr" type="text" placeholder="gemini-2.0-flash" />
+            </div>
+            <div class="form-group">
+              <label for="apiKeyInput">مفتاح API (يُحفظ محلياً في المتصفح فقط)</label>
+              <input id="apiKeyInput" class="input ltr" type="password" placeholder="AIza... أو sk-..." />
+            </div>
+          </div>
+
+          <button id="saveApiSettingsBtn" class="btn btn-primary btn-full" type="button">حفظ إعدادات الاتصال</button>
+        </div>
+
+        <!-- Subscription Activation Tab -->
+        <div id="subTab" class="tab-panel">
+          <div class="sub-info-box">
+            <div class="sub-price">5,000 د.ع <span>/ شهر</span></div>
+            <p>
+              يفتح الاشتراك استخداماً غير محدود يومياً وعدد كتب غير محدود مع دعم الدفعات الكبيرة وتصدير الملخصات.
+            </p>
+            <div id="subStatusSummary" class="sub-status-summary">الحالة الحالية: الباقة المجانية</div>
+          </div>
+
+          <div class="form-group">
+            <label for="activationCodeInput">كود التفعيل اليدوي</label>
+            <input
+              id="activationCodeInput"
+              class="input ltr code-input"
+              type="text"
+              placeholder="SB-PRO-2026-DEMO"
+              maxlength="24"
+            />
+            <p class="field-hint">
+              للتجربة الفورية محلياً: <code>SB-PRO-2026-DEMO</code> أو <code>SB-5000-IQD-LIVE</code>.
+              (التحقق جاهز للربط مع Backend عند الإطلاق).
+            </p>
+          </div>
+
+          <div class="btn-row">
+            <button id="activateCodeBtn" class="btn btn-primary" type="button">تفعيل الكود</button>
+            <button id="deactivateCodeBtn" class="btn btn-ghost" type="button" hidden>إلغاء التفعيل</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Book Info / Index Modal -->
+  <div id="bookInfoModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="bookInfoTitle">
+    <div class="modal-backdrop" data-close-modal="bookInfoModal"></div>
+    <div class="modal-dialog modal-wide">
+      <div class="modal-header">
+        <h2 id="bookInfoTitle">بطاقة الكتاب والفهرس المرجعي</h2>
+        <button class="icon-btn" type="button" data-close-modal="bookInfoModal" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div id="bookInfoBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- Modular Scripts -->
+  <script src="storage.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

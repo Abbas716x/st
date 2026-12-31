@@ -1,19 +1,21 @@
 /**
  * Study-Bot — storage.js
- * IndexedDB persistence layer for books, per-book chat memory, and settings.
+ * الوظيفة: طبقة التخزين المحلي باستخدام IndexedDB لحفظ الكتب والملفات،
+ * وسجل المحادثات المستقل لكل كتاب، وإعدادات الاتصال دون ضياع عند إعادة التحميل.
  */
 
 const StudyStorage = (() => {
   const DB_NAME = "StudyBotDB";
   const DB_VERSION = 1;
   const STORES = {
-    BOOKS: "books",
-    CHATS: "chats",
-    SETTINGS: "settings",
+    BOOKS: "books",       // جدول الكتب المرفوعة وتحليلاتها
+    CHATS: "chats",       // جدول المحادثات المرتبط كل سجل فيه بمعرف الكتاب
+    SETTINGS: "settings", // جدول إعدادات التطبيق (الثيم، API، آخر كتاب نشط)
   };
 
   let dbInstance = null;
 
+  /** الوظيفة: فتح قاعدة البيانات أو إنشاؤها أول مرة */
   function openDB() {
     if (dbInstance) return Promise.resolve(dbInstance);
 
@@ -53,6 +55,7 @@ const StudyStorage = (() => {
     });
   }
 
+  /** الوظيفة: دالة مساعدة لتنفيذ أي عملية قراءة أو كتابة على جدول محدد */
   function runTx(storeName, mode, operation) {
     return openDB().then(
       (db) =>
@@ -80,8 +83,9 @@ const StudyStorage = (() => {
     );
   }
 
-  /* ---------------- Books CRUD ---------------- */
+  /* ---------------- إدارة الكتب ---------------- */
 
+  /** الوظيفة: حفظ كتاب جديد أو تحديث كتاب موجود */
   function saveBook(bookRecord) {
     const record = {
       ...bookRecord,
@@ -91,16 +95,19 @@ const StudyStorage = (() => {
     return runTx(STORES.BOOKS, "readwrite", (store) => store.put(record)).then(() => record);
   }
 
+  /** الوظيفة: جلب بيانات كتاب واحد باستخدام معرفه */
   function getBook(bookId) {
     return runTx(STORES.BOOKS, "readonly", (store) => store.get(bookId));
   }
 
+  /** الوظيفة: جلب جميع الكتب مرتبة من الأحدث إلى الأقدم */
   function getAllBooks() {
     return runTx(STORES.BOOKS, "readonly", (store) => store.getAll()).then((books) =>
       (books || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     );
   }
 
+  /** الوظيفة: حذف كتاب محدد مع حذف سجل محادثته المرتبط به */
   function deleteBook(bookId) {
     return openDB().then(
       (db) =>
@@ -114,6 +121,7 @@ const StudyStorage = (() => {
     );
   }
 
+  /** الوظيفة: مسح المكتبة بالكامل مع جميع المحادثات */
   function clearLibrary() {
     return openDB().then(
       (db) =>
@@ -127,8 +135,9 @@ const StudyStorage = (() => {
     );
   }
 
-  /* ---------------- Per-Book Chat History ---------------- */
+  /* ---------------- إدارة ذاكرة المحادثة لكل كتاب ---------------- */
 
+  /** الوظيفة: حفظ رسائل المحادثة الخاصة بكتاب محدد */
   function saveChat(bookId, messages) {
     if (!bookId) return Promise.resolve();
     const record = {
@@ -139,6 +148,7 @@ const StudyStorage = (() => {
     return runTx(STORES.CHATS, "readwrite", (store) => store.put(record));
   }
 
+  /** الوظيفة: استرجاع سجل المحادثة الخاص بكتاب محدد */
   function getChat(bookId) {
     if (!bookId) return Promise.resolve([]);
     return runTx(STORES.CHATS, "readonly", (store) => store.get(bookId)).then(
@@ -146,12 +156,14 @@ const StudyStorage = (() => {
     );
   }
 
-  /* ---------------- Settings & Subscription ---------------- */
+  /* ---------------- إدارة الإعدادات ---------------- */
 
+  /** الوظيفة: حفظ إعداد معين (مثل apiSettings أو theme) */
   function saveSetting(key, value) {
     return runTx(STORES.SETTINGS, "readwrite", (store) => store.put({ key, value }));
   }
 
+  /** الوظيفة: قراءة إعداد معين مع قيمة افتراضية عند عدم وجوده */
   function getSetting(key, fallback = null) {
     return runTx(STORES.SETTINGS, "readonly", (store) => store.get(key)).then((record) =>
       record !== undefined && record !== null ? record.value : fallback

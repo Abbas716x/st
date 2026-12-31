@@ -1,12 +1,20 @@
 <!DOCTYPE html>
+<!--
+  ==========================================================================
+  Study-Bot — index.html
+  الوظيفة: الهيكل الرئيسي للتطبيق باللغة العربية (RTL)
+  - يحتوي على: الشريط الجانبي لمكتبة الكتب، الشريط العلوي، مساحة المحادثة،
+    شريط الإدخال الكبسولي، نافذة إعدادات API، نافذة معلومات الكتاب، وربط Firebase.
+  ==========================================================================
+-->
 <html lang="ar" dir="rtl" data-theme="ultra-dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#05070a" />
+  <meta name="theme-color" content="#030306" />
   <title>Study-Bot — مساعدك الدراسي الذكي</title>
 
-  <!-- Arabic Typography -->
+  <!-- الوظيفة: تحميل الخطوط العربية الواضحة (Cairo و IBM Plex Sans Arabic) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -14,21 +22,22 @@
     rel="stylesheet"
   />
 
-  <!-- PDF.js for client-side PDF text extraction -->
+  <!-- الوظيفة: تحميل مكتبة PDF.js لاستخراج النصوص من ملفات PDF داخل المتصفح -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 
+  <!-- الوظيفة: ربط ملف التنسيقات الرئيسي -->
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Subtle ambient glow layers -->
+  <!-- الوظيفة: خلفية إضاءة محيطية خفيفة باللون الأزرق والبنفسجي خلف الزجاج -->
   <div class="ambient-bg" aria-hidden="true">
-    <div class="glow glow-emerald"></div>
-    <div class="glow glow-cyan"></div>
+    <div class="glow glow-blue"></div>
+    <div class="glow glow-violet"></div>
   </div>
 
   <div class="app-shell">
-    <!-- Collapsible Sidebar -->
-    <aside id="sidebar" class="sidebar" aria-label="مكتبة الكتب">
+    <!-- الوظيفة: القائمة الجانبية القابلة للطي لإدارة الكتب والملفات المحفوظة -->
+    <aside id="sidebar" class="sidebar glass" aria-label="مكتبة الكتب">
       <div class="sidebar-header">
         <div class="brand">
           <div class="brand-icon" aria-hidden="true">
@@ -50,9 +59,9 @@
         </button>
       </div>
 
-      <!-- Primary Upload Action -->
+      <!-- الوظيفة: زر رفع أي كتاب أو ملف مدعوم -->
       <div class="sidebar-actions">
-        <button id="sidebarUploadBtn" class="btn btn-primary btn-full" type="button">
+        <button id="sidebarUploadBtn" class="btn btn-gradient btn-full" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="17 8 12 3 7 8"></polyline>
@@ -63,21 +72,7 @@
         <p class="supported-types">PDF • TXT • MD • JSON • CSV</p>
       </div>
 
-      <!-- Plan / Quota Card -->
-      <div id="planCard" class="plan-card">
-        <div class="plan-row">
-          <span id="planBadge" class="badge badge-neutral">الباقة المجانية</span>
-          <span id="quotaText" class="quota-text">10 / 10 متبقية</span>
-        </div>
-        <div class="quota-bar">
-          <div id="quotaFill" class="quota-fill" style="width: 100%"></div>
-        </div>
-        <button id="openActivateFromSidebar" class="link-btn" type="button">
-          تفعيل الاشتراك (5,000 د.ع / شهر)
-        </button>
-      </div>
-
-      <!-- Books List -->
+      <!-- الوظيفة: قائمة الكتب المحفوظة داخل IndexedDB مع خيار الحذف أو مسح المكتبة -->
       <div class="library-section">
         <div class="library-header">
           <span>الكتب المحفوظة (<strong id="booksCount">0</strong>)</span>
@@ -86,14 +81,18 @@
           </button>
         </div>
         <div id="booksList" class="books-list" role="list">
-          <!-- Populated dynamically -->
+          <!-- تُملأ ديناميكياً عبر app.js -->
         </div>
       </div>
 
-      <!-- Sidebar Footer -->
+      <!-- الوظيفة: تذييل القائمة الجانبية (تبديل المظهر وحالة Firebase) -->
       <div class="sidebar-footer">
-        <button id="themeToggleBtn" class="btn btn-ghost btn-full" type="button">
-          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div id="firebaseStatus" class="firebase-pill" title="حالة الاتصال بـ Firebase">
+          <span class="fb-dot"></span>
+          <span>Firebase: جاري التهيئة...</span>
+        </div>
+        <button id="themeToggleBtn" class="btn btn-glass btn-full" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="5"></circle>
             <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"></path>
           </svg>
@@ -102,13 +101,13 @@
       </div>
     </aside>
 
-    <!-- Backdrop for mobile drawer -->
+    <!-- الوظيفة: خلفية شفافة لإغلاق القائمة الجانبية على الموبايل -->
     <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
-    <!-- Main Workspace -->
+    <!-- الوظيفة: منطقة العمل الرئيسية (الشريط العلوي + المحادثة + شريط الإدخال) -->
     <main class="main-panel">
-      <!-- Clean Top Bar -->
-      <header class="topbar">
+      <!-- الشريط العلوي الزجاجي -->
+      <header class="topbar glass">
         <div class="topbar-right">
           <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="إظهار أو إخفاء المكتبة" title="المكتبة">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -135,7 +134,7 @@
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
             </svg>
           </button>
-          <button id="settingsBtn" class="icon-btn" type="button" aria-label="الإعدادات" title="الإعدادات">
+          <button id="settingsBtn" class="icon-btn" type="button" aria-label="إعدادات API" title="إعدادات API">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -144,7 +143,7 @@
         </div>
       </header>
 
-      <!-- Live Progress Banner (shown during file analysis or batch generation) -->
+      <!-- الوظيفة: شريط تقدم حي أثناء قراءة الملف أو توليد الدفعات -->
       <div id="progressBanner" class="progress-banner" hidden aria-live="polite">
         <div class="progress-meta">
           <div class="spinner" aria-hidden="true"></div>
@@ -156,7 +155,7 @@
         </div>
       </div>
 
-      <!-- Extraction Quality Warning Banner (empty / scanned pages) -->
+      <!-- الوظيفة: تنبيه أنيق عند اكتشاف صفحات PDF فارغة أو مصورة بدون نص -->
       <div id="qualityBanner" class="quality-banner" hidden role="alert">
         <div class="quality-content">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -173,9 +172,9 @@
         </button>
       </div>
 
-      <!-- Chat / Study Canvas -->
+      <!-- الوظيفة: مساحة عرض شاشة الترحيب أو رسائل المحادثة -->
       <section id="chatContainer" class="chat-container" aria-live="polite">
-        <!-- Welcome Empty State -->
+        <!-- شاشة الترحيب عند عدم اختيار كتاب -->
         <div id="welcomeView" class="welcome-view">
           <div class="welcome-hero">
             <div class="hero-icon" aria-hidden="true">
@@ -188,54 +187,55 @@
             <h2>مرحباً بك في Study-Bot</h2>
             <p>
               ارفع أي كتاب أو ملزمة بصيغة <strong>PDF</strong> أو ملفات نصية
-              (<strong>TXT, MD, JSON, CSV</strong>) لتحليلها فوراً، الإجابة بدقة من محتواها فقط،
-              وتوليد ملخصات وأسئلة <strong>MCQ</strong> بنظام الدفعات التلقائية.
+              (<strong>TXT, MD, JSON, CSV</strong>) واسألني أي سؤال يخص محتواها،
+              أو اطلب تلخيصاً وأسئلة <strong>MCQ</strong> بنظام الدفعات التلقائية.
             </p>
           </div>
 
-          <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="اسحب الملف هنا أو انقر للرفع">
+          <!-- منطقة السحب والإفلات الزجاجية -->
+          <div id="dropZone" class="drop-zone glass-card" tabindex="0" role="button" aria-label="اسحب الملف هنا أو انقر للرفع">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="17 8 12 3 7 8"></polyline>
               <line x1="12" y1="3" x2="12" y2="15"></line>
             </svg>
             <strong>اسحب ملفك وأفلته هنا</strong>
-            <span>أو انقر لاختيار ملف من جهازك — يتم الحفظ محلياً في المتصفح</span>
+            <span>أو انقر لاختيار ملف من جهازك — محفوظ محلياً داخل المتصفح</span>
           </div>
 
           <div class="feature-grid">
-            <div class="feature-card">
+            <div class="feature-card glass-card">
               <span class="feature-accent"></span>
-              <h3>ذاكرة منفصلة لكل كتاب</h3>
-              <p>تحليل وسجل محادثة مستقل لكل ملف داخل IndexedDB لا يضيع عند إعادة التحميل.</p>
+              <h3>ذاكرة مستقلة لكل كتاب</h3>
+              <p>تحليل وفهرس وسجل محادثة منفصل لكل ملف داخل IndexedDB.</p>
             </div>
-            <div class="feature-card">
-              <span class="feature-accent cyan"></span>
+            <div class="feature-card glass-card">
+              <span class="feature-accent violet"></span>
               <h3>فحص جودة الصفحات</h3>
               <p>كشف تلقائي للصفحات الفارغة أو المصورة مع ذكر أرقامها بوضوح.</p>
             </div>
-            <div class="feature-card">
+            <div class="feature-card glass-card">
               <span class="feature-accent"></span>
               <h3>دفعات تلقائية ذكية</h3>
-              <p>توليد 20 سؤال MCQ على دفعتين (10+10) وتلخيص نطاقات الصفحات الكبيرة بسلاسة.</p>
+              <p>توليد 20 سؤال MCQ على دفعتين (10+10) وتلخيص نطاقات الصفحات.</p>
             </div>
           </div>
         </div>
 
-        <!-- Messages List -->
+        <!-- قائمة الرسائل -->
         <div id="messagesList" class="messages-list" hidden></div>
       </section>
 
-      <!-- Bottom Slim Capsule Input Dock -->
+      <!-- الوظيفة: شريط الإدخال السفلي الكبسولي مع أزرار الاقتراحات السريعة -->
       <footer class="composer-wrap">
         <div id="quickPrompts" class="quick-prompts" hidden>
-          <button class="chip" type="button" data-prompt="لخص لي أهم أفكار الكتاب مع ذكر أرقام الصفحات">تلخيص شامل</button>
-          <button class="chip" type="button" data-prompt="ولّد لي 20 سؤال MCQ من هذا الكتاب مع الإجابات الصحيحة">20 سؤال MCQ (10+10)</button>
-          <button class="chip" type="button" data-prompt="استخرج أهم المصطلحات والتعاريف الواردة في الكتاب">المصطلحات المهمة</button>
-          <button class="chip" type="button" data-prompt="لخص من صفحة 1 إلى صفحة 5">تلخيص ص 1–5</button>
+          <button class="chip glass-card" type="button" data-prompt="لخص لي أهم أفكار الكتاب مع ذكر أرقام الصفحات">تلخيص شامل</button>
+          <button class="chip glass-card" type="button" data-prompt="ولّد لي 20 سؤال MCQ من هذا الكتاب مع الإجابات الصحيحة">20 سؤال MCQ (10+10)</button>
+          <button class="chip glass-card" type="button" data-prompt="استخرج أهم المصطلحات والتعاريف الواردة في الكتاب">المصطلحات المهمة</button>
+          <button class="chip glass-card" type="button" data-prompt="لخص من صفحة 1 إلى صفحة 5">تلخيص ص 1–5</button>
         </div>
 
-        <form id="chatForm" class="capsule-composer" autocomplete="off">
+        <form id="chatForm" class="capsule-composer glass" autocomplete="off">
           <input
             id="fileInput"
             type="file"
@@ -252,11 +252,11 @@
           <textarea
             id="messageInput"
             rows="1"
-            placeholder="اسأل عن الكتاب النشط، أو اطلب تلخيصاً أو 20 سؤال MCQ..."
+            placeholder="اسأل أي سؤال عن الكتاب النشط، أو اطلب تلخيصاً أو 20 سؤال MCQ..."
             aria-label="حقل الرسالة"
           ></textarea>
 
-          <button id="sendBtn" class="send-btn" type="submit" aria-label="إرسال" title="إرسال">
+          <button id="sendBtn" class="send-btn btn-gradient" type="submit" aria-label="إرسال" title="إرسال">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="22" y1="2" x2="11" y2="13"></line>
               <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
@@ -267,12 +267,12 @@
     </main>
   </div>
 
-  <!-- Settings & Activation Modal -->
+  <!-- الوظيفة: نافذة إعدادات الذكاء الاصطناعي (Gemini / OpenAI / Proxy / المحلي) -->
   <div id="settingsModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-backdrop" data-close-modal="settingsModal"></div>
-    <div class="modal-dialog">
+    <div class="modal-dialog glass">
       <div class="modal-header">
-        <h2 id="settingsModalTitle">الإعدادات والاشتراك</h2>
+        <h2 id="settingsModalTitle">إعدادات اتصال الذكاء الاصطناعي</h2>
         <button class="icon-btn" type="button" data-close-modal="settingsModal" aria-label="إغلاق">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M18 6L6 18M6 6l12 12"></path>
@@ -280,100 +280,80 @@
         </button>
       </div>
 
-      <div class="modal-tabs" role="tablist">
-        <button class="tab-btn active" type="button" role="tab" data-tab="apiTab">اتصال الذكاء الاصطناعي</button>
-        <button class="tab-btn" type="button" role="tab" data-tab="subTab">تفعيل الاشتراك</button>
-      </div>
-
       <div class="modal-body">
-        <!-- API Configuration Tab -->
-        <div id="apiTab" class="tab-panel active">
+        <div class="form-group">
+          <label for="apiModeSelect">وضع التشغيل</label>
+          <select id="apiModeSelect" class="input">
+            <option value="direct">API مباشر (Google Gemini / OpenAI)</option>
+            <option value="proxy">Backend / Proxy آمن (للإنتاج)</option>
+            <option value="local">الوضع المحلي الذكي (بدون مفتاح)</option>
+          </select>
+          <p class="field-hint">
+            يمكنك لاحقاً نقل الطلبات إلى خادم Proxy لحماية المفاتيح دون تعديل الواجهة.
+          </p>
+        </div>
+
+        <div id="proxyFields" class="conditional-fields glass-card" hidden>
           <div class="form-group">
-            <label for="apiModeSelect">وضع التشغيل</label>
-            <select id="apiModeSelect" class="input">
-              <option value="local">الوضع المحلي الذكي (تجريبي بدون مفتاح)</option>
-              <option value="proxy">Backend / Proxy آمن (موصى به للإنتاج)</option>
-              <option value="direct">API مباشر (OpenAI-Compatible / Gemini)</option>
+            <label for="proxyUrlInput">رابط الخادم (Proxy Endpoint)</label>
+            <input id="proxyUrlInput" class="input ltr" type="url" placeholder="https://your-backend.com/api/chat" />
+          </div>
+          <div class="form-group">
+            <label for="proxyTokenInput">رمز الجلسة (اختياري)</label>
+            <input id="proxyTokenInput" class="input ltr" type="password" placeholder="Bearer token..." />
+          </div>
+        </div>
+
+        <div id="directFields" class="conditional-fields glass-card">
+          <div class="form-group">
+            <label for="apiProviderSelect">المزود</label>
+            <select id="apiProviderSelect" class="input">
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI / متوافق (Chat Completions)</option>
             </select>
-            <p class="field-hint">
-              يمكنك لاحقاً نقل الاستدعاءات إلى خادم Proxy لحماية مفاتيح API دون تعديل واجهة التطبيق.
-            </p>
           </div>
 
-          <div id="proxyFields" class="conditional-fields" hidden>
-            <div class="form-group">
-              <label for="proxyUrlInput">رابط الخادم (Proxy Endpoint)</label>
-              <input id="proxyUrlInput" class="input ltr" type="url" placeholder="https://your-backend.com/api/chat" />
-            </div>
-            <div class="form-group">
-              <label for="proxyTokenInput">رمز الجلسة / المستخدم (اختياري)</label>
-              <input id="proxyTokenInput" class="input ltr" type="password" placeholder="Bearer token..." />
-            </div>
-          </div>
-
-          <div id="directFields" class="conditional-fields" hidden>
-            <div class="form-group">
-              <label for="apiProviderSelect">المزود</label>
-              <select id="apiProviderSelect" class="input">
-                <option value="gemini">Google Gemini API</option>
-                <option value="openai">OpenAI / متوافق (Chat Completions)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="apiBaseUrlInput">Base URL</label>
-              <input id="apiBaseUrlInput" class="input ltr" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
-            </div>
-            <div class="form-group">
-              <label for="apiModelInput">اسم النموذج (Model)</label>
-              <input id="apiModelInput" class="input ltr" type="text" placeholder="gemini-2.0-flash" />
-            </div>
-            <div class="form-group">
-              <label for="apiKeyInput">مفتاح API (يُحفظ محلياً في المتصفح فقط)</label>
-              <input id="apiKeyInput" class="input ltr" type="password" placeholder="AIza... أو sk-..." />
-            </div>
-          </div>
-
-          <button id="saveApiSettingsBtn" class="btn btn-primary btn-full" type="button">حفظ إعدادات الاتصال</button>
-        </div>
-
-        <!-- Subscription Activation Tab -->
-        <div id="subTab" class="tab-panel">
-          <div class="sub-info-box">
-            <div class="sub-price">5,000 د.ع <span>/ شهر</span></div>
-            <p>
-              يفتح الاشتراك استخداماً غير محدود يومياً وعدد كتب غير محدود مع دعم الدفعات الكبيرة وتصدير الملخصات.
-            </p>
-            <div id="subStatusSummary" class="sub-status-summary">الحالة الحالية: الباقة المجانية</div>
+          <div id="baseUrlGroup" class="form-group" hidden>
+            <label for="apiBaseUrlInput">Base URL</label>
+            <input id="apiBaseUrlInput" class="input ltr" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
           </div>
 
           <div class="form-group">
-            <label for="activationCodeInput">كود التفعيل اليدوي</label>
-            <input
-              id="activationCodeInput"
-              class="input ltr code-input"
-              type="text"
-              placeholder="SB-PRO-2026-DEMO"
-              maxlength="24"
-            />
+            <label for="apiModelInput">اسم النموذج (Model)</label>
+            <input id="apiModelInput" class="input ltr" list="geminiModelsList" type="text" placeholder="gemini-3.6-flash" />
+            <datalist id="geminiModelsList">
+              <option value="gemini-3.8-flash"></option>
+              <option value="gemini-3.6-flash"></option>
+              <option value="gemini-3.5-flash"></option>
+              <option value="gemini-2.5-flash"></option>
+            </datalist>
             <p class="field-hint">
-              للتجربة الفورية محلياً: <code>SB-PRO-2026-DEMO</code> أو <code>SB-5000-IQD-LIVE</code>.
-              (التحقق جاهز للربط مع Backend عند الإطلاق).
+              في حال رفض النموذج الحالي (404)، يبحث التطبيق تلقائياً عن نموذج متاح بمفتاحك.
             </p>
           </div>
 
-          <div class="btn-row">
-            <button id="activateCodeBtn" class="btn btn-primary" type="button">تفعيل الكود</button>
-            <button id="deactivateCodeBtn" class="btn btn-ghost" type="button" hidden>إلغاء التفعيل</button>
+          <div class="form-group">
+            <label for="apiKeyInput">مفتاح API</label>
+            <input id="apiKeyInput" class="input ltr" type="password" placeholder="AQ.... أو AIza... أو sk-..." />
           </div>
+
+          <button id="testApiBtn" class="btn btn-glass btn-full" type="button">
+            اختبار المفتاح وجلب النماذج المتاحة
+          </button>
+          <div id="apiTestResult" class="test-result" hidden></div>
         </div>
+
+        <button id="saveApiSettingsBtn" class="btn btn-gradient btn-full" type="button">
+          حفظ إعدادات الاتصال
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- Book Info / Index Modal -->
+  <!-- الوظيفة: نافذة عرض ملخص الكتاب وإحصائيات الصفحات والكلمات المفتاحية -->
   <div id="bookInfoModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="bookInfoTitle">
     <div class="modal-backdrop" data-close-modal="bookInfoModal"></div>
-    <div class="modal-dialog modal-wide">
+    <div class="modal-dialog modal-wide glass">
       <div class="modal-header">
         <h2 id="bookInfoTitle">بطاقة الكتاب والفهرس المرجعي</h2>
         <button class="icon-btn" type="button" data-close-modal="bookInfoModal" aria-label="إغلاق">
@@ -386,10 +366,65 @@
     </div>
   </div>
 
-  <!-- Toast Container -->
+  <!-- الوظيفة: حاوية الإشعارات السريعة (Toasts) -->
   <div id="toastContainer" class="toast-container" aria-live="assertive" aria-atomic="true"></div>
 
-  <!-- Modular Scripts -->
+  <!--
+    الوظيفة: تهيئة Firebase و Analytics باستخدام CDN (بدون الحاجة لأدوات بناء مثل Vite أو npm)
+    ويوفر الكائن window.StudyFirebase لتسجيل أحداث الاستخدام داخل app.js
+  -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAnalytics, logEvent } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAq5hLGp63aKFa7DW4jfSwnVpJKBehYEKM",
+      authDomain: "vsip-f3e41.firebaseapp.com",
+      projectId: "vsip-f3e41",
+      storageBucket: "vsip-f3e41.firebasestorage.app",
+      messagingSenderId: "621749143905",
+      appId: "1:621749143905:web:cb8ff55bbe0736334f9d20",
+      measurementId: "G-E88NLXTMN7"
+    };
+
+    try {
+      const app = initializeApp(firebaseConfig);
+      let analytics = null;
+      try {
+        analytics = getAnalytics(app);
+      } catch (analyticsErr) {
+        console.warn("Firebase Analytics غير متاح (ربما بسبب مانع الإعلانات):", analyticsErr);
+      }
+
+      // إتاحة واجهة موحدة لملف app.js لتسجيل الأحداث الدراسية
+      window.StudyFirebase = {
+        app,
+        analytics,
+        ready: true,
+        track(eventName, params = {}) {
+          try {
+            if (analytics) logEvent(analytics, eventName, params);
+          } catch {
+            // تجاهل أي خطأ في التتبع حتى لا يتوقف التطبيق
+          }
+        },
+      };
+
+      const pill = document.getElementById("firebaseStatus");
+      if (pill) {
+        pill.classList.add("connected");
+        pill.innerHTML = `<span class="fb-dot"></span><span>Firebase: متصل ✓</span>`;
+      }
+    } catch (err) {
+      console.error("خطأ في تهيئة Firebase:", err);
+      const pill = document.getElementById("firebaseStatus");
+      if (pill) {
+        pill.innerHTML = `<span class="fb-dot offline"></span><span>Firebase: غير متصل</span>`;
+      }
+    }
+  </script>
+
+  <!-- الوظيفة: تحميل طبقة التخزين IndexedDB ثم منطق التطبيق الرئيسي -->
   <script src="storage.js"></script>
   <script src="app.js"></script>
 </body>
